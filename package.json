@@ -1,21 +1,21 @@
 {
   "name": "@langchain/plugins-base",
-  "version": "0.6.2",
+  "version": "0.7.2",
   "description": "Shared runtime and build pipeline for LangChain plugins",
   "keywords": [
     "claude-code",
     "codex",
     "langsmith"
   ],
-  "homepage": "https://github.com/langchain-ai/langsmith-plugin-binary#readme",
+  "homepage": "https://github.com/langchain-ai/langsmith-plugins-base#readme",
   "bugs": {
-    "url": "https://github.com/langchain-ai/langsmith-plugin-binary/issues"
+    "url": "https://github.com/langchain-ai/langsmith-plugins-base/issues"
   },
   "license": "MIT",
   "author": "LangChain",
   "repository": {
     "type": "git",
-    "url": "https://github.com/langchain-ai/langsmith-plugin-binary.git"
+    "url": "https://github.com/langchain-ai/langsmith-plugins-base.git"
   },
   "bin": {
     "langsmith-plugin-binary": "dist/cli.js"
@@ -64,6 +64,10 @@
       "types": "./dist/tracing/upload/index.d.ts",
       "default": "./dist/tracing/upload/index.js"
     },
+    "./tracer": {
+      "types": "./dist/tracer/index.d.ts",
+      "default": "./dist/tracer/index.js"
+    },
     "./tracing/upload-identity": {
       "types": "./dist/tracing/upload/identity.d.ts",
       "default": "./dist/tracing/upload/identity.js"
@@ -104,13 +108,14 @@
     "lint": "npm run lint:format && npm run lint:oxlint && npm run lint:types",
     "lint:format": "oxfmt --check",
     "lint:oxlint": "oxlint",
-    "lint:types": "tsc --noEmit -p tsconfig/tsconfig.check.json && tsc --noEmit -p tsconfig/tsconfig.settings-check.json",
+    "lint:types": "tsc --noEmit -p tsconfig/tsconfig.check.json && tsc --noEmit -p tsconfig/tsconfig.settings-check.json && tsc --noEmit -p tsconfig/tsconfig.qa.json",
     "test": "vitest run"
   },
   "devDependencies": {
+    "@lydell/node-pty": "1.2.0-beta.15",
     "@types/node": "^26.6.4",
-    "langsmith": "0.11.4",
-    "oxfmt": "^0.73.0",
+    "langsmith": "0.11.8",
+    "oxfmt": "^0.77.0",
     "oxlint": "^1.87.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3",
