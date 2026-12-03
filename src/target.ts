@@ -1,4 +1,4 @@
-import { DEFAULT_PUBLISHED_TARGETS } from "./constants.js";
+import { COMPRESSED_EXTENSION, DEFAULT_PUBLISHED_TARGETS } from "./constants.js";
 import type { BinaryTarget, BinaryTargetOptions } from "./models.js";
 
 export function resolveTarget(options: BinaryTargetOptions): BinaryTarget {
@@ -26,5 +26,6 @@ export function releaseAssetName(
   arch: string,
   version: string,
 ): string {
-  return `${target.executableName}-${platform}-${arch}-${version}`;
+  const name = `${target.executableName}-${platform}-${arch}-${version}`;
+  return platform === "linux" ? `${name}${COMPRESSED_EXTENSION}` : name;
 }

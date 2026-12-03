@@ -1,19 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { COMPILED_BINARY_DEFINE, VERSION_DEFINE } from "./constants.js";
+import { COMPILED_BINARY_DEFINE, MACOS_PLATFORM, VERSION_DEFINE } from "./constants.js";
 import type { BuildPlan, BuildSteps, LoadedConfig } from "./models.js";
 import { checkBuiltArch, checkReportedVersion } from "./utils/binary-checks.js";
 import { readVersion } from "./utils/fs.js";
 import { signAdHoc } from "./utils/process.js";
 
-export function buildPlan({ config, repositoryRoot }: LoadedConfig): BuildPlan {
+export function buildPlan({ config, repositoryRoot }: LoadedConfig, platform: string): BuildPlan {
   const { build: buildConfig } = config;
   const platforms = Object.keys(config.publishedTargets);
-  if (platforms.length !== 1) {
-    throw new Error(`the build handles one platform at a time, not ${platforms.length}`);
+  if (!platforms.includes(platform)) {
+    throw new Error(`Unsupported build host ${platform}, only ${platforms.join(" and ")} is built`);
   }
-  const platform = platforms[0]!;
   const version = readVersion(repositoryRoot, buildConfig.versionFile);
   const defines: Record<string, string> = {
     [VERSION_DEFINE]: version,
@@ -84,19 +83,19 @@ export function build(
   argv: string[],
   log: (line: string) => void = console.log,
   steps: BuildSteps = buildSteps,
+  platform: string = process.platform,
 ): void {
-  const plan = buildPlan(loaded);
-  if (process.platform !== plan.platform) {
-    throw new Error(`Unsupported build host ${process.platform}, only ${plan.platform} is built`);
-  }
+  const plan = buildPlan(loaded, platform);
 
   for (const arch of requestedArches(plan, argv)) {
     const binary = outputPath(plan, arch);
     mkdirSync(dirname(binary), { recursive: true });
     rmSync(binary, { force: true });
     steps.compile(plan, arch, binary, loaded.repositoryRoot);
-    steps.checkArch(binary, arch);
-    steps.signAdHoc(binary);
+    if (plan.platform === MACOS_PLATFORM) {
+      steps.checkArch(binary, arch);
+      steps.signAdHoc(binary);
+    }
     if (arch === process.arch) steps.checkVersion(binary, plan.version);
     log(
       `Built the ${plan.platform}-${arch} binary ${binary} (${

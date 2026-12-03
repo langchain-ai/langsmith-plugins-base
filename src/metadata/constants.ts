@@ -66,11 +66,13 @@ export const CODING_AGENT_SCHEMA_INTEGRATIONS = [
   "deepagents-code",
   "cursor",
   "pi",
+  "devin",
 ] as const satisfies readonly CodingAgentSchemaIntegration[];
 export const CODING_AGENT_CORE_INTEGRATIONS = [
   "claude-code",
   "cursor",
   "openai-codex",
+  "devin",
 ] as const satisfies readonly CodingAgentIntegration[];
 export const CODING_AGENT_CODEX_INTEGRATION = ["openai-codex"] as const;
 export const CODING_AGENT_RUNTIME_NAMES = {
@@ -79,6 +81,7 @@ export const CODING_AGENT_RUNTIME_NAMES = {
   "deepagents-code": "Deep Agents Code",
   cursor: "Cursor",
   pi: "Pi",
+  devin: "Devin",
 } as const satisfies Readonly<Record<CodingAgentSchemaIntegration, string>>;
 export const CODING_AGENT_INTEGRATION_POLICIES = {
   "claude-code": {
@@ -97,6 +100,12 @@ export const CODING_AGENT_INTEGRATION_POLICIES = {
     fullModePrecedence: "structural-wins",
     metadataModeUsesDirectMetadata: false,
     metadataModePreservesToolName: false,
+    legacyAliases: false,
+  },
+  devin: {
+    fullModePrecedence: "custom-wins",
+    metadataModeUsesDirectMetadata: true,
+    metadataModePreservesToolName: true,
     legacyAliases: false,
   },
 } as const satisfies Readonly<Record<CodingAgentIntegration, CodingAgentIntegrationPolicy>>;

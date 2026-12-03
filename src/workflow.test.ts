@@ -180,6 +180,7 @@ describe("reading the plugin's config", () => {
       "output-directory": "plugins/tracing/bin",
       "host-binary": "plugins/tracing/bin/langsmith-codex-tracing",
       "cross-binary": "plugins/tracing/bin/darwin-x64/langsmith-codex-tracing",
+      linux: "false",
     });
   });
 
@@ -190,6 +191,7 @@ describe("reading the plugin's config", () => {
       "output-directory": "tools/bin",
       "host-binary": "tools/bin/langsmith-claude-code-tracing",
       "cross-binary": "tools/bin/darwin-x64/langsmith-claude-code-tracing",
+      linux: "false",
     });
   });
 
@@ -203,6 +205,40 @@ describe("reading the plugin's config", () => {
     }
     expect(script("build", "Build the Unsigned Binaries")).toContain('--config "$CONFIG"');
     expect(script("sign", SIGN_STEP)).toContain('--config "$CONFIG"');
+  });
+
+  it("builds Linux only for a plugin that asks for it beside macOS", () => {
+    const root = fixtureCopy("codex");
+    const config = JSON.parse(readFileSync(join(root, "binary.config.json"), "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    config.publishedTargets = { darwin: ["arm64", "x64"], linux: ["x64"] };
+    writeFileSync(join(root, "binary.config.json"), JSON.stringify(config));
+    expect(runStep("plan", CONFIG_STEP, root).linux).toBe("true");
+    expect(WORKFLOW.jobs.linux?.if).toBe("needs.plan.outputs.linux == 'true'");
+  });
+
+  it("stops when a plugin asks for a Linux chip other than x64", () => {
+    const root = fixtureCopy("codex");
+    const config = JSON.parse(readFileSync(join(root, "binary.config.json"), "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    config.publishedTargets = { darwin: ["arm64", "x64"], linux: ["arm64"] };
+    writeFileSync(join(root, "binary.config.json"), JSON.stringify(config));
+    expect(() => runStep("plan", CONFIG_STEP, root)).toThrow();
+  });
+
+  it("hands the Linux binary to the release and the branch under the name the plugin looks for", () => {
+    const linux = "${{ needs.plan.outputs.executable }}-linux-x64";
+    expect(handedOver("linux", "upload")).toEqual([linux]);
+    expect(handedOver("publish", "download")).toContain(linux);
+    expect(handedOver("propose", "download")).toContain(linux);
+    expect(script("propose", PROPOSE_STEP)).toContain('COMPRESSED="$EXECUTABLE-linux-x64.tar.xz"');
+    expect(script("propose", PROPOSE_STEP)).toContain(
+      'sha256sum "$COMPRESSED" > "$COMPRESSED.sha256"',
+    );
   });
 
   it("stops when a plugin asks for a chip this pipeline cannot build", () => {
@@ -437,6 +473,21 @@ describe("the names the pipeline publishes under", () => {
     expect(named).toBe(codex.assetName("darwin", "arm64", "0.6.0"));
   });
 
+  it("names the Linux file the same way the helper says to look for it", () => {
+    const devin = defineBinaryTarget({
+      executableName: EXECUTABLE,
+      repository: "langchain-ai/langsmith-devin-plugins",
+      userAgent: "langsmith-devin",
+      releasesApiOverrideEnvVar: "LANGSMITH_DEVIN_RELEASES_API",
+    });
+    const naming = publish.split("\n").find((line) => line.includes('NAME="$EXECUTABLE-linux-x64'));
+    const named = execFileSync("/bin/bash", ["-c", `${naming}; printf '%s' "$NAME"`], {
+      encoding: "utf-8",
+      env: { PATH: process.env.PATH ?? "", EXECUTABLE, TAG: "0.6.0" },
+    });
+    expect(named).toBe(devin.assetName("linux", "x64", "0.6.0"));
+  });
+
   it("publishes a checksum beside every binary", () => {
     expect(publish).toContain('sha256sum "$NAME" > "$NAME.sha256"');
   });
@@ -477,10 +528,11 @@ describe("keeping the signed and unsigned binaries apart", () => {
     expect(stepNamed("sign", SIGN_STEP).if).toBeUndefined();
   });
 
-  it("only publishes once the Intel run, both signings and any bundle have passed", () => {
+  it("only publishes once the Intel run, both signings, any Linux build and any bundle have passed", () => {
     expect(WORKFLOW.jobs.publish?.needs).toEqual([
       "plan",
       "build",
+      "linux",
       "run-on-intel",
       "sign",
       "bundle",
@@ -490,6 +542,9 @@ describe("keeping the signed and unsigned binaries apart", () => {
       expect(gate).toContain(`needs.${job}.result == 'success'`);
     }
     expect(gate).toContain("(!inputs.bundle || needs.bundle.result == 'success')");
+    expect(gate).toContain(
+      "(needs.plan.outputs.linux != 'true' || needs.linux.result == 'success')",
+    );
   });
 
   it("signs on a machine matching each chip", () => {

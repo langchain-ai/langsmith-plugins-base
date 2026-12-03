@@ -3,6 +3,8 @@ export const MULTI_LINE_OR_CONTROL = /\p{Cc}/u;
 export const EXECUTABLE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const REPOSITORY_PATH = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+export const MACOS_PLATFORM = "darwin";
+
 export const DEFAULT_PUBLISHED_TARGETS: Readonly<Record<string, readonly string[]>> = {
   darwin: ["arm64", "x64"],
 };
@@ -36,3 +38,4 @@ export const APPLE_CREDENTIALS = [
   "CSC_KEY_PASSWORD",
   "CSC_LINK",
 ] as const;
+export const COMPRESSED_EXTENSION = ".tar.xz";
