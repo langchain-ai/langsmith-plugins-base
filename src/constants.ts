@@ -38,3 +38,4 @@ export const APPLE_CREDENTIALS = [
   "CSC_KEY_PASSWORD",
   "CSC_LINK",
 ] as const;
+export const COMPRESSED_EXTENSION = ".tar.xz";

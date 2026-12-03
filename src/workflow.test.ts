@@ -473,6 +473,21 @@ describe("the names the pipeline publishes under", () => {
     expect(named).toBe(codex.assetName("darwin", "arm64", "0.6.0"));
   });
 
+  it("names the Linux file the same way the helper says to look for it", () => {
+    const devin = defineBinaryTarget({
+      executableName: EXECUTABLE,
+      repository: "langchain-ai/langsmith-devin-plugins",
+      userAgent: "langsmith-devin",
+      releasesApiOverrideEnvVar: "LANGSMITH_DEVIN_RELEASES_API",
+    });
+    const naming = publish.split("\n").find((line) => line.includes('NAME="$EXECUTABLE-linux-x64'));
+    const named = execFileSync("/bin/bash", ["-c", `${naming}; printf '%s' "$NAME"`], {
+      encoding: "utf-8",
+      env: { PATH: process.env.PATH ?? "", EXECUTABLE, TAG: "0.6.0" },
+    });
+    expect(named).toBe(devin.assetName("linux", "x64", "0.6.0"));
+  });
+
   it("publishes a checksum beside every binary", () => {
     expect(publish).toContain('sha256sum "$NAME" > "$NAME.sha256"');
   });
