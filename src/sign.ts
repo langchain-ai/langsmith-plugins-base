@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildPlan, outputPath } from "./build.js";
+import { MACOS_PLATFORM } from "./constants.js";
 import type { AppleCredentials, Environment, LoadedConfig } from "./models.js";
 import {
   acceptedSubmissionId,
@@ -139,7 +140,7 @@ export async function sign(
     throw new Error(`these Apple credentials are not set: ${missing.join(", ")}`);
   }
 
-  const plan = buildPlan(loaded);
+  const plan = buildPlan(loaded, MACOS_PLATFORM);
   const target = options.binaryPath ?? outputPath(plan, process.arch);
   if (!existsSync(target)) throw new Error(`there is no binary to sign at ${target}`);
   const entitlements = resolve(loaded.repositoryRoot, loaded.config.sign.entitlements);

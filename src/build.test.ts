@@ -11,7 +11,7 @@ function planFor(consumer: string) {
   const loaded = loadConfig(
     new URL(`../test/fixtures/${consumer}/binary.config.json`, import.meta.url).pathname,
   );
-  return { loaded, plan: buildPlan(loaded) };
+  return { loaded, plan: buildPlan(loaded, "darwin") };
 }
 
 function definesIn(args: string[]): Record<string, string> {
@@ -37,13 +37,13 @@ describe("planning a build", () => {
   it("refuses a version file with no version in it", () => {
     const { loaded } = planFor("claude-code");
     loaded.config.build.versionFile = "hooks/hooks.binary.json";
-    expect(() => buildPlan(loaded)).toThrow("declares no version");
+    expect(() => buildPlan(loaded, "darwin")).toThrow("declares no version");
   });
 
-  it("refuses to guess when a plugin publishes for more than one system", () => {
+  it("plans only the system it runs on when a plugin publishes for several", () => {
     const { loaded } = planFor("claude-code");
-    loaded.config.publishedTargets = { darwin: ["arm64"], linux: ["x64"] };
-    expect(() => buildPlan(loaded)).toThrow("one platform at a time");
+    loaded.config.publishedTargets = { darwin: ["arm64", "x64"], linux: ["x64"] };
+    expect(buildPlan(loaded, "linux")).toMatchObject({ platform: "linux", arches: ["x64"] });
   });
 });
 
@@ -135,12 +135,12 @@ function stepsRecording(taken: string[]): BuildSteps {
   };
 }
 
-function stepsTaken(argv: string[]): string[] {
+function stepsTaken(argv: string[], platform: string): string[] {
   const { loaded } = planFor("claude-code");
-  loaded.config.publishedTargets = { [process.platform]: ["arm64", "x64"] };
+  loaded.config.publishedTargets = { [platform]: ["arm64", "x64"] };
   loaded.config.build.outputDirectory = mkdtempSync(join(tmpdir(), "plugin-binary-run-"));
   const taken: string[] = [];
-  build(loaded, argv, () => {}, stepsRecording(taken));
+  build(loaded, argv, () => {}, stepsRecording(taken), platform);
   return taken;
 }
 
@@ -156,10 +156,14 @@ describe("what a build run does to each binary", () => {
   });
 
   it("checks the chip of every binary it builds", () => {
-    expect(stepsTaken(["--arch=all"]).filter((step) => step === "arch")).toHaveLength(2);
+    expect(stepsTaken(["--arch=all"], "darwin").filter((step) => step === "arch")).toHaveLength(2);
   });
 
   it("checks the version of the one it can run, after signing it", () => {
-    expect(stepsTaken([])).toEqual(["compile", "arch", "sign", "version"]);
+    expect(stepsTaken([], "darwin")).toEqual(["compile", "arch", "sign", "version"]);
+  });
+
+  it("skips the macOS chip check and signing for a Linux build", () => {
+    expect(stepsTaken([], "linux")).toEqual(["compile", "version"]);
   });
 });

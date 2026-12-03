@@ -61,6 +61,7 @@ jobs:
       executable: ${{ steps.config.outputs.executable }}
       host-binary: ${{ steps.config.outputs.host-binary }}
       cross-binary: ${{ steps.config.outputs.cross-binary }}
+      linux: ${{ steps.config.outputs.linux }}
       output-directory: ${{ steps.config.outputs.output-directory }}
       publishing: ${{ steps.gate.outputs.publishing }}
       prerelease: ${{ steps.gate.outputs.prerelease }}
@@ -210,6 +211,54 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  linux:
+    name: Build the Linux Binary
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check Out the Plugin Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: pnpm
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ inputs.bun-version }}
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the Linux Binary
+        env:
+          CONFIG: ${{ inputs.config }}
+        run: pnpm build:binary -- --config "$CONFIG" --arch=all
+      - name: Test the Binary
+        env:
+          BINARY_TEST: ${{ inputs.binary-test }}
+        run: pnpm "$BINARY_TEST"
+      - name: Compress the Linux Binary
+        env:
+          EXECUTABLE: ${{ needs.plan.outputs.executable }}
+          DIRECTORY: ${{ needs.plan.outputs.output-directory }}
+        run: |
+          set -euo pipefail
+          mkdir -p compressed unpacked
+          tar -cJf "compressed/$EXECUTABLE-linux-x64.tar.xz" -C "$DIRECTORY" "$EXECUTABLE"
+          tar -xJf "compressed/$EXECUTABLE-linux-x64.tar.xz" -C unpacked
+          "unpacked/$EXECUTABLE" --version
+      - name: Upload the Linux Binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.plan.outputs.executable }}-linux-x64
+          path: compressed/${{ needs.plan.outputs.executable }}-linux-x64.tar.xz
+          if-no-files-found: error
+          retention-days: 7
+
   run-on-intel:
     name: Run the x64 Binary on Intel
     needs: [plan, build]
@@ -305,10 +354,11 @@ jobs:
 
   publish:
     name: Publish the Binaries to the Release
-    needs: [plan, build, run-on-intel, sign, bundle]
+    needs: [plan, build, linux, run-on-intel, sign, bundle]
     if: >-
       ${{ !cancelled() && needs.plan.outputs.publishing == 'true'
       && needs.build.result == 'success'
+      && (needs.plan.outputs.linux != 'true' || needs.linux.result == 'success')
       && needs.run-on-intel.result == 'success'
       && needs.sign.result == 'success'
       && (!inputs.bundle || needs.bundle.result == 'success') }}
@@ -332,6 +382,12 @@ jobs:
         with:
           name: ${{ needs.plan.outputs.executable }}-darwin-universal-signed
           path: signed
+      - name: Download the Linux Binary
+        if: needs.plan.outputs.linux == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.plan.outputs.executable }}-linux-x64
+          path: linux
       - name: Attach the Binaries to the Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -341,6 +397,7 @@ jobs:
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
           EXTRA_NOTES: ${{ inputs.release-notes }}
           BUNDLE: ${{ inputs.bundle }}
+          LINUX: ${{ needs.plan.outputs.linux }}
         run: |
           set -euo pipefail
           mkdir -p release
@@ -368,6 +425,16 @@ jobs:
               ASSETS+=("release/$NAME" "release/$NAME.sha256")
             done
           fi
+          if [ "${LINUX:-false}" = "true" ]; then
+            NAME="$EXECUTABLE-linux-x64-$TAG.tar.xz"
+            if [ ! -f "linux/$EXECUTABLE-linux-x64.tar.xz" ]; then
+              echo "The Linux job uploaded no binary. Nothing is published." >&2
+              exit 1
+            fi
+            mv "linux/$EXECUTABLE-linux-x64.tar.xz" "release/$NAME"
+            (cd release && sha256sum "$NAME" > "$NAME.sha256")
+            ASSETS+=("release/$NAME" "release/$NAME.sha256")
+          fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
@@ -379,6 +446,9 @@ jobs:
           one matching your Mac, so there is nothing to download by hand. Each binary has a
           SHA-256 sidecar if you want to check it.
           NOTES
+          if [ "${LINUX:-false}" = "true" ]; then
+            printf '\nThe Linux x64 binary is compressed and unsigned, so its SHA-256 sidecar is how to check it.\n' >> release/notes.md
+          fi
           if [ -n "$EXTRA_NOTES" ]; then printf '\n%s\n' "$EXTRA_NOTES" >> release/notes.md; fi
           gh release create "$TAG" "${ASSETS[@]}" \
             --draft \
@@ -466,6 +536,12 @@ jobs:
         with:
           name: ${{ needs.plan.outputs.executable }}-darwin-universal-signed
           path: signed
+      - name: Download the Linux Binary
+        if: needs.plan.outputs.linux == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.plan.outputs.executable }}-linux-x64
+          path: linux
       - name: Land the Binaries on the Branch This Tag Belongs To
         env:
           GH_TOKEN: ${{ github.token }}
@@ -476,6 +552,7 @@ jobs:
           EXECUTABLE: ${{ needs.plan.outputs.executable }}
           TAG: ${{ github.ref_name }}
           BUNDLE: ${{ inputs.bundle }}
+          LINUX: ${{ needs.plan.outputs.linux }}
         run: |
           set -euo pipefail
           if [ ! -d "$DIRECTORY" ]; then
@@ -516,6 +593,16 @@ jobs:
               chmod +x "$CARRIED"
               EVIDENCE+=("- [x] $ARCH is $(wc -c < "$CARRIED" | tr -d ' ') bytes, sha256 $(sha256sum "$CARRIED" | cut -d' ' -f1)")
             done
+          fi
+          if [ "${LINUX:-false}" = "true" ]; then
+            COMPRESSED="$EXECUTABLE-linux-x64.tar.xz"
+            if [ ! -f "linux/$COMPRESSED" ]; then
+              echo "The Linux job uploaded no binary. Nothing lands on $BASE." >&2
+              exit 1
+            fi
+            cp "linux/$COMPRESSED" "$DIRECTORY/$COMPRESSED"
+            (cd "$DIRECTORY" && sha256sum "$COMPRESSED" > "$COMPRESSED.sha256")
+            EVIDENCE+=("- [x] Linux x64 is $(wc -c < "$DIRECTORY/$COMPRESSED" | tr -d ' ') bytes compressed, sha256 $(cut -d' ' -f1 < "$DIRECTORY/$COMPRESSED.sha256")")
           fi
 
           git add -- "$DIRECTORY"
