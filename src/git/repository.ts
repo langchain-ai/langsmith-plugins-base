@@ -13,6 +13,7 @@ import {
   REMOTE_LINE_WHITESPACE,
   REMOTE_PATH_EDGE_SLASHES,
   REMOTE_PATH_TRAILING_SLASHES,
+  SCP_REMOTE_HOST,
   SCP_REMOTE_PATTERN,
   SELF_HOSTED_PROVIDER_HINTS,
   GH_LOGIN_ARGUMENTS,
@@ -45,7 +46,7 @@ export function parseRepoName(remoteUrl: string): GitRepositoryName | undefined 
   if (scpMatch) {
     const host = scpMatch[1];
     const path = scpMatch[2];
-    if (host && path) {
+    if (host && path && SCP_REMOTE_HOST.test(host)) {
       const name = path.replace(REMOTE_PATH_TRAILING_SLASHES, "").replace(REMOTE_GIT_SUFFIX, "");
       return repositoryOnHost(host, name);
     }
