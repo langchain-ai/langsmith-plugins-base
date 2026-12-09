@@ -35,7 +35,6 @@ function open(overrides: Partial<PluginSessionOptions> = {}) {
     sessionId: "session-1",
     writer,
     currentWriter: () => writer,
-    tracingEnabled: () => true,
     scheduleWake: async () => {
       throw new Error("no worker in this test");
     },
