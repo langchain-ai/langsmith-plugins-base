@@ -28,6 +28,8 @@ export interface PluginSessionOptions {
     | LangSmithUploadWriterOptions
     | undefined
     | Promise<LangSmithUploadWriterOptions | undefined>;
+  /** Rereads the current settings; a running worker stops uploading once this is false. */
+  tracingEnabled: () => boolean | Promise<boolean>;
   scheduleWake: (sessionId: string) => Promise<number>;
   reconstruct: ReconstructionCallback;
   startupWaitMs?: number;
