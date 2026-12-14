@@ -92,6 +92,17 @@ describe("remote parsing", () => {
       name: "langchain-ai/example",
     });
   });
+
+  it("rejects SCP-style remotes whose host is not a plain host name", () => {
+    for (const url of [
+      "token@github.com@evil.example:org/repo.git",
+      "git@github.com@evil.example:org/repo.git",
+      "git@evil.example/github.com:org/repo.git",
+      "git@evil example.com:org/repo.git",
+      "git@-evil.example:org/repo.git",
+    ])
+      expect(parseRepoName(url)).toBeUndefined();
+  });
 });
 
 describe("repository probes", () => {

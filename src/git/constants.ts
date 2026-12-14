@@ -11,6 +11,9 @@ export const REMOTE_PATH_TRAILING_SLASHES = /\/+$/;
 export const REMOTE_GIT_SUFFIX = /\.git$/;
 export const REMOTE_LINE_WHITESPACE = /\s+/;
 export const SCP_REMOTE_PATTERN = /^(?:[^@]+@)?([^:]+):\/?(.+)$/;
+// An SCP-form host is a bare DNS name or IPv4 address; anything else, such as a
+// second "@", would let the remote choose the authority of the derived URL.
+export const SCP_REMOTE_HOST = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i;
 export const GIT_DIRECTORY_NAME = ".git";
 export const GIT_FILE_POINTER = /^gitdir:\s*(.+?)\s*$/m;
 export const GIT_MARKERS = {
