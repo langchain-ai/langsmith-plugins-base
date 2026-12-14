@@ -105,6 +105,31 @@ it.each(unusableSettings)(
   },
 );
 
+it("stops uploading queued work once tracing is turned off, without a change of account", async () => {
+  let enabled = true;
+  const plugin = open({
+    tracingEnabled: () => enabled,
+    scheduleWake: async () => {
+      throw new Error("stop");
+    },
+  });
+  await plugin.session
+    .capture({
+      turnId: "turn",
+      eventId: "event",
+      submission: runPost("root"),
+      turnEvidence: turnEvidence("authoritative", [], ROOT_ID),
+    })
+    .catch(() => undefined);
+  enabled = false;
+  await plugin.session.drain();
+  expect(endpoint.requests).toEqual([]);
+  const { resolveScope } = plugin.callbacks("session-1");
+  await expect(resolveScope(expected)).resolves.toMatchObject({
+    accountFingerprint: UNAVAILABLE_ACCOUNT_FINGERPRINT,
+  });
+});
+
 it("lets a failure to read the current settings surface instead of hiding it", async () => {
   const { resolveScope } = open({
     currentWriter: (): never => {

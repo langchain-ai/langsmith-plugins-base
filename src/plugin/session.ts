@@ -13,7 +13,10 @@ export function openPluginSession(options: PluginSessionOptions): PluginSession 
     scheduleWake: () => options.scheduleWake(id),
     resolveScope: async (expected) => ({
       ...expected,
-      accountFingerprint: fingerprintOf(await options.currentWriter()),
+      accountFingerprint:
+        ((await options.tracingEnabled?.()) ?? true)
+          ? fingerprintOf(await options.currentWriter())
+          : UNAVAILABLE_ACCOUNT_FINGERPRINT,
     }),
   });
   const session = createTracingEngine({ storageRoot, integration, writer }).forSession({

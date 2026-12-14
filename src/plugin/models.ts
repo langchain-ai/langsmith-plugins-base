@@ -28,6 +28,12 @@ export interface PluginSessionOptions {
     | LangSmithUploadWriterOptions
     | undefined
     | Promise<LangSmithUploadWriterOptions | undefined>;
+  /**
+   * Rereads the current settings; a running worker stops uploading once this is
+   * false. Plugins that leave it out keep uploading for as long as the account
+   * matches, so every plugin should pass it.
+   */
+  tracingEnabled?: () => boolean | Promise<boolean>;
   scheduleWake: (sessionId: string) => Promise<number>;
   reconstruct: ReconstructionCallback;
   startupWaitMs?: number;
