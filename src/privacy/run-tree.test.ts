@@ -1,9 +1,14 @@
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client, type RunTreeConfig } from "langsmith";
+import { Client, RunTree, type RunTreeConfig } from "langsmith";
 import { createSecretAnonymizer } from "langsmith/anonymizer";
 import { buildCodingAgentMetadata } from "../metadata/index.js";
-import { createCodingAgentRunTree, MUTED_TRACE_CONTENT } from "./index.js";
+import {
+  createCodingAgentRunTree,
+  createMutedCodingAgentChildRun,
+  MUTED_TRACE_CONTENT,
+} from "./index.js";
+import type { CodingAgentRunExtra } from "./models.js";
 
 const PRIVATE_MARKER = "synthetic-private-trace-content";
 const PRIVATE_MODEL = "synthetic-private-model";
@@ -53,6 +58,14 @@ function operations(): Record<string, unknown>[] {
     }
     return [{ action: method === "POST" ? "post" : "patch", path, payload }];
   });
+}
+
+function sentPayloads(): Record<string, unknown>[] {
+  return operations().map((operation) => operation["payload"] as Record<string, unknown>);
+}
+
+function metadataOf(payload: Record<string, unknown> | undefined) {
+  return (payload?.["extra"] as CodingAgentRunExtra | undefined)?.metadata;
 }
 
 function makeClient(): Client {
@@ -474,5 +487,102 @@ describe("coding agent metadata privacy at the SDK wire boundary", () => {
     expect(payloads.find((payload) => payload["name"] === "late-tags")).not.toHaveProperty("tags");
     expect(payloads.find((payload) => payload["name"] === "empty-tags")?.["tags"]).toEqual([]);
     expect(payloads.find((payload) => payload["name"] === "no-tags")).not.toHaveProperty("tags");
+  });
+
+  it("mutes Pi runs and keeps only allowed metadata from Pi's own fields", async () => {
+    client = makeClient();
+    const root = createCodingAgentRunTree(
+      {
+        client,
+        name: "Pi agent run",
+        run_type: "chain",
+        inputs: { prompt: PRIVATE_MARKER },
+        metadata: { thread_id: "pi-thread", custom: PRIVATE_MARKER },
+      },
+      "pi",
+      "metadata",
+    );
+    await root.postRun();
+    const llm = root.createChild({
+      name: "anthropic",
+      run_type: "llm",
+      inputs: { messages: [{ role: "user", content: PRIVATE_MARKER }] },
+      metadata: { ls_model_name: "claude", custom: PRIVATE_MARKER },
+    });
+    await llm.postRun();
+    await llm.end(
+      { messages: [{ role: "assistant", content: PRIVATE_MARKER }] },
+      undefined,
+      undefined,
+      { usage_metadata: { input_tokens: 3, output_tokens: 2 } },
+    );
+    await llm.patchRun();
+    await root.end({ reply: PRIVATE_MARKER });
+    await root.patchRun();
+
+    const wire = JSON.stringify(operations());
+    expect(wire).not.toContain(PRIVATE_MARKER);
+    expect(wire).toContain(MUTED_TRACE_CONTENT);
+    expect(metadataOf(sentPayloads().find((p) => p["name"] === "Pi agent run"))).toMatchObject({
+      thread_id: "pi-thread",
+      ls_tracing_mode: "metadata",
+    });
+    expect(metadataOf(sentPayloads().findLast((p) => p["name"] === "anthropic"))).toMatchObject({
+      ls_model_name: "claude",
+      usage_metadata: { input_tokens: 3, output_tokens: 2 },
+    });
+  });
+
+  it("nests a muted child under an unmuted host run the way createChild does", async () => {
+    client = makeClient();
+    const host = new RunTree({
+      client,
+      name: "host run",
+      run_type: "chain",
+      project_name: "host-project",
+      inputs: {},
+      replicas: [{ projectName: "replica-project", reroot: true }],
+    });
+    const hostAppSaw: unknown[] = [];
+    const hostAppTracer = {
+      name: "langchain_tracer",
+      updateFromRunTree: (run: RunTree) => hostAppSaw.push(run.inputs, run.extra),
+    };
+    Object.assign(host.extra, {
+      [Symbol.for("lc:child_config")]: {
+        callbacks: { handlers: [hostAppTracer], copy: () => ({ handlers: [hostAppTracer] }) },
+      },
+    });
+    const child = createMutedCodingAgentChildRun(
+      host,
+      {
+        name: "Pi agent run",
+        run_type: "chain",
+        inputs: { prompt: PRIVATE_MARKER },
+        metadata: { thread_id: "pi-thread", custom: PRIVATE_MARKER },
+      },
+      "pi",
+    );
+    await child.postRun();
+    const grandchild = child.createChild({
+      name: "tool",
+      run_type: "tool",
+      inputs: { command: PRIVATE_MARKER },
+    });
+    await grandchild.postRun();
+    await child.end({ reply: PRIVATE_MARKER });
+    await child.patchRun();
+
+    expect(child.replicas).toEqual([{ projectName: "replica-project" }]);
+    expect(JSON.stringify(operations())).not.toContain(PRIVATE_MARKER);
+    expect(hostAppSaw).not.toHaveLength(0);
+    expect(JSON.stringify(hostAppSaw)).not.toContain(PRIVATE_MARKER);
+    expect(child.parent_run?.id).toBe(host.id);
+    expect(child.trace_id).toBe(host.trace_id);
+    expect(child.project_name).toBe("host-project");
+    expect(metadataOf(sentPayloads()[0])).toMatchObject({
+      thread_id: "pi-thread",
+      ls_tracing_mode: "metadata",
+    });
   });
 });

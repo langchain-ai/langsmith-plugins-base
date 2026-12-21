@@ -73,6 +73,7 @@ export const CODING_AGENT_CORE_INTEGRATIONS = [
   "cursor",
   "openai-codex",
   "devin",
+  "pi",
 ] as const satisfies readonly CodingAgentIntegration[];
 export const CODING_AGENT_CODEX_INTEGRATION = ["openai-codex"] as const;
 export const CODING_AGENT_RUNTIME_NAMES = {
@@ -103,6 +104,12 @@ export const CODING_AGENT_INTEGRATION_POLICIES = {
     legacyAliases: false,
   },
   devin: {
+    fullModePrecedence: "custom-wins",
+    metadataModeUsesDirectMetadata: true,
+    metadataModePreservesToolName: true,
+    legacyAliases: false,
+  },
+  pi: {
     fullModePrecedence: "custom-wins",
     metadataModeUsesDirectMetadata: true,
     metadataModePreservesToolName: true,
