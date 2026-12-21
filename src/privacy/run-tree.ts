@@ -71,12 +71,10 @@ function configForMetadataMode(
   safe.inputs = mutedContent("user");
   safe.outputs = mutedContent("assistant");
   safe.extra = extraForMode(
-    metadataForMode(
-      originalExtra?.metadata ?? (source.metadata as Record<string, unknown> | undefined),
-      integration,
-      "metadata",
-      status,
-    ) ?? {},
+    {
+      ...metadataForMode(config.metadata, integration, "metadata", status),
+      ...metadataForMode(originalExtra?.metadata, integration, "metadata", status),
+    },
     integration,
     status,
   );
@@ -167,7 +165,7 @@ export function createMutedCodingAgentChildRun(
   integration: CodingAgentIntegration,
 ): RunTree {
   return protectRunTree(
-    parent.createChild(configForMetadataMode(config, integration)),
+    RunTree.prototype.createChild.call(parent, configForMetadataMode(config, integration)),
     integration,
   );
 }

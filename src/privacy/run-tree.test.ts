@@ -585,4 +585,88 @@ describe("coding agent metadata privacy at the SDK wire boundary", () => {
       ls_tracing_mode: "metadata",
     });
   });
+
+  it("keeps a muted Pi child's own thread under a muted host of another integration", async () => {
+    client = makeClient();
+    const host = createCodingAgentRunTree(
+      {
+        client,
+        name: "codex host",
+        run_type: "chain",
+        inputs: { prompt: PRIVATE_MARKER },
+        extra: {
+          metadata: buildCodingAgentMetadata({
+            integration: "openai-codex",
+            threadId: "codex-host",
+            agentType: "root",
+            runType: "root",
+          }),
+        },
+      },
+      "openai-codex",
+      "metadata",
+    );
+    const child = createMutedCodingAgentChildRun(
+      host,
+      {
+        name: "Pi agent run",
+        run_type: "chain",
+        inputs: { prompt: PRIVATE_MARKER },
+        metadata: {
+          ls_integration: "pi",
+          ls_agent_runtime: "Pi",
+          thread_id: "pi-session",
+          ls_model_name: "claude",
+        },
+      },
+      "pi",
+    );
+    await child.postRun();
+    await host.end({ reply: PRIVATE_MARKER });
+    await host.patchRun();
+    await child.end({ reply: PRIVATE_MARKER });
+    await child.patchRun();
+
+    expect(JSON.stringify(operations())).not.toContain(PRIVATE_MARKER);
+    const childPayloads = sentPayloads().filter((p) => p["name"] === "Pi agent run");
+    expect(childPayloads).toHaveLength(2);
+    for (const payload of childPayloads) {
+      expect(metadataOf(payload)).toMatchObject({
+        ls_integration: "pi",
+        ls_agent_runtime: "Pi",
+        thread_id: "pi-session",
+        ls_model_name: "claude",
+      });
+    }
+  });
+
+  it("merges split Pi metadata the way the SDK does with extra metadata winning", async () => {
+    client = makeClient();
+    const run = createCodingAgentRunTree(
+      {
+        client,
+        name: "Pi agent run",
+        run_type: "chain",
+        inputs: { prompt: PRIVATE_MARKER },
+        metadata: buildCodingAgentMetadata({
+          integration: "pi",
+          threadId: "pi-session",
+          agentType: "root",
+          runType: "root",
+          modelName: "top-model",
+          base: { thread_id: PRIVATE_MARKER },
+        }),
+        extra: { metadata: { ls_model_name: "extra-model", custom: PRIVATE_MARKER } },
+      },
+      "pi",
+      "metadata",
+    );
+    await run.postRun();
+
+    expect(JSON.stringify(operations())).not.toContain(PRIVATE_MARKER);
+    expect(metadataOf(sentPayloads()[0])).toMatchObject({
+      thread_id: "pi-session",
+      ls_model_name: "extra-model",
+    });
+  });
 });
