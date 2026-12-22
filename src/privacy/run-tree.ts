@@ -71,7 +71,10 @@ function configForMetadataMode(
   safe.inputs = mutedContent("user");
   safe.outputs = mutedContent("assistant");
   safe.extra = extraForMode(
-    metadataForMode(originalExtra?.metadata, integration, "metadata", status) ?? {},
+    {
+      ...metadataForMode(config.metadata, integration, "metadata", status),
+      ...metadataForMode(originalExtra?.metadata, integration, "metadata", status),
+    },
     integration,
     status,
   );
@@ -154,6 +157,17 @@ export function createCodingAgentRunTree(
     mode === "metadata" ? configForMetadataMode(routed, integration, privacyContext) : routed,
   );
   return mode === "metadata" ? protectRunTree(run, integration) : preserveFullModePatchInputs(run);
+}
+
+export function createMutedCodingAgentChildRun(
+  parent: RunTree,
+  config: RunTreeConfig,
+  integration: CodingAgentIntegration,
+): RunTree {
+  return protectRunTree(
+    RunTree.prototype.createChild.call(parent, configForMetadataMode(config, integration)),
+    integration,
+  );
 }
 
 export function survivingCodingAgentPatchFields(

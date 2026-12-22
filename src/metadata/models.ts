@@ -1,8 +1,8 @@
 import type { GIT_METADATA_KEYS, REPOSITORY_METADATA_KEYS } from "./constants.js";
 
-export type CodingAgentIntegration = "claude-code" | "cursor" | "openai-codex" | "devin";
+export type CodingAgentIntegration = "claude-code" | "cursor" | "openai-codex" | "devin" | "pi";
 
-export type CodingAgentSchemaIntegration = CodingAgentIntegration | "deepagents-code" | "pi";
+export type CodingAgentSchemaIntegration = CodingAgentIntegration | "deepagents-code";
 
 export type CodingAgentAgentType = "root" | "subagent" | "middleware" | "compaction";
 
