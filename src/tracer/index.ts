@@ -7,3 +7,4 @@ export type { WorkerOptions, LegacyOpenTurn, LegacySession } from "./types.js";
 export { tracerPaths } from "./paths.js";
 export { startTracerWorker } from "./start.js";
 export { sendHookNote } from "./worker/hook.js";
+export { liveLockHolder } from "./worker/lock.js";

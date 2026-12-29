@@ -17,6 +17,7 @@ export function requeue(run: QueuedRun): void {
   const sent = run.sending;
   run.sending = undefined;
   run.failedUploads += 1;
+  run.retryUpload = true;
   if (sent?.post !== undefined) {
     run.post = mergeRun(sent.post, run.patch);
     run.patch = undefined;
@@ -32,6 +33,7 @@ export function startSending(run: QueuedRun): UploadBatchItem {
   run.post = undefined;
   run.patch = undefined;
   return {
+    ...(run.retryUpload ? { retry: true } : {}),
     submission:
       unsentPost === undefined ? patchSubmission(unsentPatch!) : postSubmission(unsentPost),
   };

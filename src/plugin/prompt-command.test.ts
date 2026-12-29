@@ -1,3 +1,4 @@
+import { createPluginMetrics } from "../metrics/index.js";
 import { expect, it } from "vitest";
 import { matchPromptCommand, promptCommandResponse, runPromptCommand } from "./index.js";
 
@@ -57,16 +58,27 @@ it("lets the prompt through with the reply, or blocks it when strict auth refuse
 });
 
 it("runs the matched command's handler and turns a failure into the reply", async () => {
+  const metrics = createPluginMetrics({
+    storageRoot: ".",
+    plugin: "claude",
+    version: "0.7.1",
+    endpoint: "http://unused.invalid",
+  });
   const handlers = {
     mute: () => "Muted.",
+    trace: async () => ({ text: "Not configured.", result: "error" }) as const,
     setup: (argumentText: string, cwd: string) => {
       throw new Error(`No setup${argumentText} in ${cwd}`);
     },
   };
-  expect(await runPromptCommand({ name: "mute", argumentText: "" }, handlers, "/repo")).toBe(
-    "Muted.",
-  );
-  expect(await runPromptCommand({ name: "setup", argumentText: " demo" }, handlers, "/repo")).toBe(
-    "No setup demo in /repo",
-  );
+  const run = (name: keyof typeof handlers, argumentText = "") =>
+    runPromptCommand({ name, argumentText }, handlers, "/repo", metrics);
+  await expect(run("mute")).resolves.toBe("Muted.");
+  await expect(run("trace")).resolves.toBe("Not configured.");
+  await expect(run("setup", " demo")).resolves.toBe("No setup demo in /repo");
+  expect(metrics.takeEvents()).toEqual([
+    { name: "commands", tags: { command: "mute", result: "ok" }, count: 1 },
+    { name: "commands", tags: { command: "trace", result: "error" }, count: 1 },
+    { name: "commands", tags: { command: "setup", result: "error" }, count: 1 },
+  ]);
 });

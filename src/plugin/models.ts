@@ -1,3 +1,4 @@
+import type { PluginMetrics } from "../metrics/models.js";
 import type { PROMPT_SUBMIT_EVENT } from "./constants.js";
 import type { CaptureStore } from "../storage/capture/models.js";
 import type { CodingAgentIntegration } from "../metadata/models.js";
@@ -24,6 +25,7 @@ export interface PluginSessionOptions {
   integration: CodingAgentIntegration;
   sessionId: string;
   writer: LangSmithUploadWriterOptions;
+  metrics?: PluginMetrics;
   currentWriter: () =>
     | LangSmithUploadWriterOptions
     | undefined
@@ -83,10 +85,12 @@ export interface MatchedPromptCommand<Name extends string = string> {
   argumentText: string;
 }
 
+export type PromptCommandResult = string | { text: string; result: "ok" | "error" };
+
 export type PromptCommandHandler<Context> = (
   argumentText: string,
   context: Context,
-) => string | Promise<string>;
+) => PromptCommandResult | Promise<PromptCommandResult>;
 
 export interface PromptCommandNotices {
   systemMessages?: readonly string[];

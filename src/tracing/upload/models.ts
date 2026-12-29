@@ -168,6 +168,7 @@ export type UploadIngest = NonNullable<Parameters<Client["batchIngestRuns"]>[0]>
 
 export interface UploadBatchItem {
   submission: PreparedRunSubmission;
+  retry?: boolean;
   route?: CaptureDestinationRoute;
 }
 
@@ -178,6 +179,7 @@ interface UploadBatchLimits {
 
 export interface PreparedUploadItem {
   client: Client;
+  retry?: boolean;
   submission: PreparedRunSubmission;
   payload: RunCreate | RunUpdate;
   destination: ResolvedUploadDestination;
@@ -195,7 +197,11 @@ export interface LangSmithUploadWriter {
   readonly destinations: readonly UploadDestination[];
   readonly routes: Readonly<CaptureDestinationRoutes>;
   readonly batchLimits: UploadBatchLimits;
-  sendBatch(items: readonly UploadBatchItem[], destinationId: string): Promise<UploadReceipt[]>;
+  sendBatch(
+    items: readonly UploadBatchItem[],
+    destinationId: string,
+    forceRetry?: boolean,
+  ): Promise<UploadReceipt[]>;
   send(
     submission: PreparedRunSubmission,
     destinationId: string,

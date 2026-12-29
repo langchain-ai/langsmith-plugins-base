@@ -1,3 +1,10 @@
+import type { PluginMetrics } from "../../metrics/models.js";
+import {
+  recordUploadAttempt,
+  recordUploadOutcome,
+  uploadFailure,
+  uploadRunType,
+} from "../../metrics/upload.js";
 import { credentialHash } from "../../auth/profile.js";
 import { LOGIN_EXPIRED_STATUS, LOGIN_NO_ACCESS_STATUS } from "../../auth/expiry-constants.js";
 import {
@@ -49,6 +56,7 @@ import { runEndStatus } from "./run-status.js";
 
 export function createLangSmithUploadWriter(
   options: LangSmithUploadWriterOptions,
+  metrics?: PluginMetrics,
 ): LangSmithUploadWriter {
   const resolved = resolveUploadDestinations(options);
   const destinations = resolved.destinations.map(({ id }) => Object.freeze({ id }));
@@ -71,16 +79,18 @@ export function createLangSmithUploadWriter(
   async function sendBatch(
     items: readonly UploadBatchItem[],
     destinationId: string,
+    forceRetry = false,
   ): Promise<UploadReceipt[]> {
     const configured = byId.get(destinationId);
     if (!configured) throw new TypeError(UPLOAD_UNKNOWN_DESTINATION_MESSAGE);
-    const prepared = items.map(({ submission, route }) =>
+    const prepared = items.map(({ submission, route, retry }) =>
       prepareItem(
         clients,
         route === undefined || options.projectLocked
           ? configured
           : routedDestination(configured, route),
         submission,
+        retry,
       ),
     );
     const clientOptions = {
@@ -88,14 +98,20 @@ export function createLangSmithUploadWriter(
       ...(configured.workspaceId === undefined ? {} : { workspaceId: configured.workspaceId }),
     };
     let uploaded = false;
+    const accepted: PreparedUploadItem[] | undefined = metrics?.enabled ? [] : undefined;
     for (const [client, group] of segmentByClient(prepared)) {
       const sampled = group.filter((item) => isSampled(item, rate));
+      const started = accepted !== undefined && sampled.length > 0 ? performance.now() : undefined;
+      const retry =
+        started !== undefined && (forceRetry || sampled.some((item) => item.retry === true));
       try {
         await withDeadline(client.batchIngestRuns(ingestFor(sampled), clientOptions)).catch(
           ignoreAlreadyReceived,
         );
         uploaded ||= sampled.length > 0;
       } catch (error) {
+        if (started !== undefined && metrics !== undefined)
+          recordUploadAttempt(metrics, retry, performance.now() - started, uploadFailure(error));
         const failure = new UploadError(error, configured.login !== undefined);
         const sent = takeRejectedAccessToken(client);
         const denied = failure.status === LOGIN_NO_ACCESS_STATUS;
@@ -114,6 +130,10 @@ export function createLangSmithUploadWriter(
           );
         throw failure;
       }
+      if (started !== undefined && metrics !== undefined) {
+        recordUploadAttempt(metrics, retry, performance.now() - started);
+        accepted?.push(...sampled);
+      }
     }
     if (uploaded && configured.login !== undefined) {
       void clearLoginExpiry(configured.login, options.storageRoot);
@@ -123,6 +143,13 @@ export function createLangSmithUploadWriter(
         apiKey: configured.apiKey,
         apiUrl: configured.apiUrl,
       });
+    if (accepted !== undefined && metrics !== undefined) {
+      for (const { submission } of accepted)
+        recordUploadOutcome(
+          metrics,
+          uploadRunType(submission.run.run_type, submission.metadata.runType),
+        );
+    }
     return prepared.map(({ submission, operation }) => ({
       destinationId,
       runId: submission.run.id,
@@ -167,6 +194,7 @@ function prepareItem(
   clients: UploadClientCache,
   destination: ResolvedUploadDestination,
   submission: PreparedRunSubmission,
+  retry?: boolean,
 ): PreparedUploadItem {
   validateSubmission(submission);
   const client = clients.forSubmission(destination, submission);
@@ -181,6 +209,7 @@ function prepareItem(
   redactSdkOmittedFields(payload, destination.anonymizer);
   return {
     client,
+    ...(retry === undefined ? {} : { retry }),
     submission,
     payload,
     destination,

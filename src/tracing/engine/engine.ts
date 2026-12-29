@@ -45,6 +45,7 @@ function createSession(
     integration: config.integration,
     sessionId: session.sessionId,
     writer: config.writer,
+    metrics: config.metrics,
     wake: async () => state.backgroundWorker?.wake(),
   });
   const reconstructionWorker = createReconstructionWorker({

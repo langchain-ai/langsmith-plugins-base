@@ -1,4 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync } from "node:fs";
+import type { PluginMetrics } from "../../metrics/models.js";
+import { recordPluginMetric } from "../../metrics/upload.js";
 import type { Bookmark, ReadLine, LineIdReader, TranscriptRead } from "../types.js";
 import { recoverBookmark } from "./bookmark.js";
 import { parseLine, scanLines } from "./lines.js";
@@ -6,7 +8,11 @@ import { READ_CHUNK_BYTES } from "../constants.js";
 
 const checkedInodes = new WeakMap<Bookmark, bigint>();
 
-export function readNewLines(bookmark: Bookmark, lineId: LineIdReader): TranscriptRead {
+export function readNewLines(
+  bookmark: Bookmark,
+  lineId: LineIdReader,
+  metrics?: PluginMetrics,
+): TranscriptRead {
   const lines: ReadLine[] = [];
   const notices: string[] = [];
   if (!existsSync(bookmark.path)) return { lines, notices, reachedEnd: true };
@@ -27,6 +33,7 @@ export function readNewLines(bookmark: Bookmark, lineId: LineIdReader): Transcri
         const id = lineId(line);
         if (id !== undefined) bookmark.lastLineId = id;
       } else if (text.toString("utf8").trim() !== "") {
+        recordPluginMetric(metrics, "local_errors", { result: "transcript" });
         notices.push(`skipped an unreadable line ending at byte ${end} of ${bookmark.path}`);
       }
       reachedEnd = end - start < READ_CHUNK_BYTES;

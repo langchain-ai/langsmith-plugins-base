@@ -8,6 +8,7 @@ import {
   type FSWatcher,
 } from "node:fs";
 import { basename } from "node:path";
+import { recordPluginMetric } from "../../metrics/upload.js";
 import { describe } from "../../utils/errors.js";
 import { WORKER_LOG_MAX_BYTES } from "../../plugin/constants.js";
 import {
@@ -163,6 +164,7 @@ class TracerWorker {
       if (typeof note.sessionId !== "string") throw new Error("the note has no session id");
       this.receive(note);
     } catch (error) {
+      recordPluginMetric(this.options.metrics, "local_errors", { result: "hook" });
       this.log(`skipped a bad hook note: ${describe(error)}`);
     }
   }
@@ -181,7 +183,16 @@ class TracerWorker {
     if (session === undefined) return;
     this.attempt(`read failed for ${sessionId}`, () => {
       const paused = () => this.queue.full();
-      if (readPass(session, this.options.readNewLines, this.log, paused, () => this.takeNotes())) {
+      if (
+        readPass(
+          session,
+          this.options.readNewLines,
+          this.log,
+          paused,
+          () => this.takeNotes(),
+          this.options.metrics,
+        )
+      ) {
         this.lastActivity = Date.now();
         this.unsaved = true;
       }

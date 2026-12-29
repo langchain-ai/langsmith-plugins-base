@@ -70,10 +70,13 @@ it("leaves a partial last line for the next read and returns it once it is compl
 });
 
 it("skips and reports an unreadable line and keeps the lines after it", () => {
-  const path = transcript(`${entry("a")}not json\n\n${entry("b")}`);
-  const { ids, notices } = readAll({ path, offset: 0 });
-  expect(ids).toEqual(["a", "b"]);
+  const path = transcript(`${entry("a")}not json\n\n${entry("b")}partial`);
+  const record = vi.fn();
+  const metrics = { enabled: true, record, takeEvents: vi.fn(), flushIfDue: vi.fn() };
+  const { lines, notices } = readNewLines({ path, offset: 0 }, lineId, metrics);
+  expect(lines.map(({ line }) => line.uuid)).toEqual(["a", "b"]);
   expect(notices).toEqual([`skipped an unreadable line ending at byte 35 of ${path}`]);
+  expect(record.mock.calls).toEqual([["local_errors", { result: "transcript" }, undefined]]);
 });
 
 it("resumes after the right line by id when the transcript was rewritten smaller", () => {

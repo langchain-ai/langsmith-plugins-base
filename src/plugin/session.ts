@@ -19,7 +19,12 @@ export function openPluginSession(options: PluginSessionOptions): PluginSession 
           : UNAVAILABLE_ACCOUNT_FINGERPRINT,
     }),
   });
-  const session = createTracingEngine({ storageRoot, integration, writer }).forSession({
+  const session = createTracingEngine({
+    storageRoot,
+    integration,
+    writer,
+    metrics: options.metrics,
+  }).forSession({
     sessionId,
     ...callbacks(sessionId),
     ...(options.startupWaitMs === undefined ? {} : { startupWaitMs: options.startupWaitMs }),

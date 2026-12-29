@@ -1,3 +1,4 @@
+import { createPluginMetrics, type PluginMetrics } from "../../metrics/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { createDeliveryCoordinator } from "./coordinator.js";
 import { createCaptureStore } from "../../storage/capture/index.js";
@@ -14,11 +15,12 @@ const retry = {
   eventId: "event",
 };
 
-function coordinatorFor(root: string, policy = {}) {
+function coordinatorFor(root: string, policy = {}, metrics?: PluginMetrics) {
   return createDeliveryCoordinator({
     storageRoot: root,
     integration: "claude-code",
     sessionId: "session-1",
+    metrics,
     policy: { quickRetryMs: 0, ...policy },
   });
 }
@@ -73,7 +75,13 @@ describe("delivery limits and retries", () => {
   it("drops whole oldest turns beyond the entry limit, with their dependents, warns and removes them", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const root = temporaryRoot();
-    const coordinator = coordinatorFor(root, { maxEntries: 3 });
+    const metrics = createPluginMetrics({
+      storageRoot: root,
+      plugin: "claude",
+      version: "0.7.1",
+      endpoint: "http://unused.invalid",
+    });
+    const coordinator = coordinatorFor(root, { maxEntries: 3 }, metrics);
     for (const input of [
       inTurn("turn-a", "a1"),
       inTurn("turn-a", "a2"),
@@ -93,6 +101,10 @@ describe("delivery limits and retries", () => {
     const left = await createCaptureStore(root).enumerate("claude-code", "session-1");
     expect(left.map(({ record }) => record.eventId).toSorted()).toEqual(["c1", "c2"]);
     expect(String(warn.mock.calls[0]?.join(" "))).toContain("capacity");
+    expect(metrics.takeEvents()).toEqual([
+      { name: "upload_outcomes", tags: { result: "dropped", reason: "other" }, count: 3 },
+      { name: "local_errors", tags: { result: "queue_full" }, count: 2 },
+    ]);
     warn.mockRestore();
   });
 

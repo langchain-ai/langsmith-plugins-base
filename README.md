@@ -49,6 +49,12 @@ flowchart TB
 - **Background worker** ([src/tracing](src/tracing)) rebuilds the runs, adds git metadata, strips secrets and uploads with retries.
 - **Auth** ([src/auth](src/auth)) uses the plugin's own key first, then the `langsmith auth login` sign-in, then a key from the shell.
 
+## Plugin reliability metrics
+
+Integrations that enable metrics send anonymous tracing counts in the background after uploads finish. The worker checks whether the interval has elapsed when it runs, so the default five-minute interval does not keep a process running between sessions. Full counters can flush sooner.
+
+Plugins can expose `metrics.enabled` and `metrics.flush_interval_minutes` in their settings. Set `metrics.enabled` to `false` or `LANGSMITH_DISABLE_METRICS=1` to stop recording and sending. Set `flush_interval_minutes` to a whole number between 1 and 1440 to change the interval. The sender uses a two-second network timeout and never sends prompts, run IDs, keys or error text.
+
 ## Building the plugin binaries
 
 Each plugin calls this repo's reusable `build-binary.yml` workflow pinned to a release tag's commit.

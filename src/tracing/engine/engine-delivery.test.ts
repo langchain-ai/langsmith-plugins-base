@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdtempSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createPluginMetrics, type PluginMetrics } from "../../metrics/index.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { expectNoPathsLeft } from "../../test-support/tracing/delivery.js";
 import { runUnits } from "../../test-support/tracing/ingest.js";
@@ -107,8 +108,14 @@ function openSession(
   writer: LangSmithUploadWriterOptions,
   sessionId: string,
   runId?: string,
+  metrics?: PluginMetrics,
 ) {
-  return createTracingEngine({ storageRoot: root, integration, writer }).forSession({
+  return createTracingEngine({
+    storageRoot: root,
+    integration,
+    writer,
+    metrics,
+  }).forSession({
     sessionId,
     resolveScope: (expected) => expected,
     scheduleWake: () => {
@@ -201,7 +208,14 @@ it("retries a failed upload in the same worker run once its delay has passed", a
   const root = area();
   const endpoint = await localEndpoint();
   endpoint.flags.failFirst = true;
-  const session = openSession(root, writerFor(endpoint.apiUrl, "delivery-project"), "retry-now");
+  const metrics = createPluginMetrics({
+    storageRoot: root,
+    plugin: "claude",
+    version: "0.7.1",
+    endpoint: "http://unused.invalid",
+  });
+  const writer = writerFor(endpoint.apiUrl, "delivery-project");
+  const session = openSession(root, writer, "retry-now", undefined, metrics);
   await captureRoot(session, "turn-retry-now", "66666666-6666-4666-8666-666666666666");
   const realNow = Date.now.bind(Date);
   let ticks = 0;
@@ -216,6 +230,15 @@ it("retries a failed upload in the same worker run once its delay has passed", a
   }
   expect(delays.some((ms) => ms >= 1_000)).toBe(true);
   expect(endpoint.requests.map(({ method }) => method)).toEqual(["POST", "POST", "PATCH"]);
+  const events = metrics.takeEvents();
+  expect(events.filter(({ name }) => name === "upload_attempts")).toEqual([
+    { name: "upload_attempts", tags: { kind: "initial", result: "server" }, count: 1 },
+    { name: "upload_attempts", tags: { kind: "retry", result: "accepted" }, count: 1 },
+    { name: "upload_attempts", tags: { kind: "initial", result: "accepted" }, count: 1 },
+  ]);
+  expect(events.filter(({ name }) => name === "upload_outcomes")).toEqual([
+    { name: "upload_outcomes", tags: { result: "accepted", run_type: "turn" }, count: 2 },
+  ]);
   expectNoPathsLeft(root);
 });
 

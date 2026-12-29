@@ -1,3 +1,4 @@
+import type { PluginMetrics } from "../../metrics/models.js";
 import type { CodingAgentIntegration } from "../../metadata/models.js";
 import type { SavedCaptureResult } from "../capture-wake-models.js";
 import type {
@@ -29,6 +30,7 @@ export interface TracingEngineOptions {
   storageRoot: string;
   integration: CodingAgentIntegration;
   writer: LangSmithUploadWriterOptions;
+  metrics?: PluginMetrics | undefined;
 }
 
 export interface TracingEngineSessionOptions {

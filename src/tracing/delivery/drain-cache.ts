@@ -1,3 +1,4 @@
+import type { PluginMetrics } from "../../metrics/models.js";
 import type {
   CaptureScope,
   CaptureStore,
@@ -13,11 +14,12 @@ export function deliveryKey(scope: CaptureScope, destination: string): string {
   return JSON.stringify([scopeKey(scope), destination]);
 }
 
-export function createDrainCache(store: CaptureStore): DeliveryDrainCache {
+export function createDrainCache(store: CaptureStore, metrics?: PluginMetrics): DeliveryDrainCache {
   const captures = new Map<string, Promise<StoredCapture | undefined>>();
   const outcomes = new Map<string, Promise<OutcomeReadResult>>();
   return {
     dependentDrops: new Map<string, Set<string>>(),
+    metrics,
     read(scope) {
       const key = scopeKey(scope);
       let record = captures.get(key);

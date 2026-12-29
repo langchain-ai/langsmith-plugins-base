@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { createPluginMetrics } from "../../metrics/index.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { FakeLangSmith } from "../../test-support/models/tracer-queue.js";
 import { startFakeLangSmith } from "../../test-support/tracing/fake-langsmith.js";
@@ -172,17 +173,38 @@ it("loses nothing when the server fails five times then succeeds", async () => {
   expect(logs.filter((line) => line.includes("retrying"))).toHaveLength(5);
 });
 
-it("drops only the run LangSmith rejects for good", async () => {
+it("drops only the run LangSmith rejects and reports actual attempts and run outcomes", async () => {
+  const metrics = createPluginMetrics({
+    storageRoot,
+    plugin: "claude",
+    version: "0.7.1",
+    endpoint: "http://unused.invalid",
+  });
+  queue = createUploadQueue((line) => logs.push(line), FAST_RETRY, metrics);
   server.rejectMarker = "rejected-run";
   const accepted = run();
-  const rejected = { ...run(), name: "rejected-run" };
+  const rejected = { ...finish(run(accepted)), outputs: { answer: "rejected-run" } };
   queue.post("s1", writer(), accepted);
-  queue.post("s1", writer(), rejected);
+  queue.patch("s1", writer(), rejected);
   await uploaded();
   expect([...server.stored.keys()]).toEqual([accepted.id]);
   expect(logs.filter((line) => line.startsWith("DROPPED"))).toEqual([
     expect.stringContaining(rejected.id),
   ]);
+  expect(server.batches).toHaveLength(3);
+  expect(metrics.takeEvents()).toEqual(
+    expect.arrayContaining([
+      { name: "upload_attempts", tags: { kind: "initial", result: "rejected" }, count: 1 },
+      { name: "upload_attempts", tags: { kind: "retry", result: "accepted" }, count: 1 },
+      { name: "upload_attempts", tags: { kind: "retry", result: "rejected" }, count: 1 },
+      { name: "upload_outcomes", tags: { result: "accepted", run_type: "turn" }, count: 1 },
+      {
+        name: "upload_outcomes",
+        tags: { result: "dropped", reason: "rejected", run_type: "tool" },
+        count: 1,
+      },
+    ]),
+  );
 });
 
 it("splits a batch that keeps timing out, then drops only the run that fails on its own", async () => {

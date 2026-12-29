@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { PluginMetrics } from "../../metrics/models.js";
 import type { CodingAgentIntegration } from "../../metadata/models.js";
 import {
   CAPTURE_JOBS_DIRECTORY,
@@ -101,11 +102,18 @@ async function sendOldSession(
   integration: CodingAgentIntegration,
   { sessionId, writer, recover, openTurn }: LegacyRecovery,
   dropped: LegacyDropped,
+  metrics: PluginMetrics | undefined,
 ): Promise<boolean> {
   if (openTurn !== undefined)
     await handOverOpenTurn(storageRoot, integration, sessionId, openTurn.rootRunId);
   await recover();
-  const bridge = createLifecycleBridge({ storageRoot, integration, sessionId, writer });
+  const bridge = createLifecycleBridge({
+    storageRoot,
+    integration,
+    sessionId,
+    writer,
+    metrics,
+  });
   const result = await bridge.drain();
   const account = bridge.accountFingerprint;
   const jobs = await createCaptureStore(storageRoot, CAPTURE_JOBS_DIRECTORY).enumerate(
@@ -126,6 +134,7 @@ async function sendOldQueue(
   sessions: LegacySession[],
   resumed: Set<string>,
   log: (line: string) => void,
+  metrics: PluginMetrics | undefined,
 ): Promise<boolean> {
   if (!existsSync(storageRoot)) return true;
   let sent = true;
@@ -146,7 +155,7 @@ async function sendOldQueue(
     }
     const handedOver = resumed.has(sessionId) ? openTurn : undefined;
     const recovery = { sessionId, writer, recover, openTurn: handedOver };
-    const done = await sendOldSession(storageRoot, integration, recovery, dropped).catch(
+    const done = await sendOldSession(storageRoot, integration, recovery, dropped, metrics).catch(
       (error: unknown) => {
         log(`could not send old session ${sessionId}: ${describe(error)}`);
         return false;
@@ -220,7 +229,7 @@ export function upgradeLegacyState(
   const stateClaims = `${legacyState}${FILE_LOCK_DIRECTORY_SUFFIX}`;
   const resumed = resumedSessions(paths);
   const deadline = Date.now() + LEGACY_QUEUE_WAIT_MS;
-  const sending = sendOldQueue(legacyEngine, integration, sessions, resumed, log)
+  const sending = sendOldQueue(legacyEngine, integration, sessions, resumed, log, options.metrics)
     .then((sent) => sent && oldWorkersStopped([legacyEngine, stateClaims], deadline))
     .catch(() => false);
   const timeout = delay(LEGACY_QUEUE_WAIT_MS, false, { ref: false });
