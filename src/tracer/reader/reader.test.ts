@@ -73,7 +73,10 @@ it("skips and reports an unreadable line and keeps the lines after it", () => {
   const path = transcript(`${entry("a")}not json\n\n${entry("b")}partial`);
   const record = vi.fn();
   const metrics = { enabled: true, record, takeEvents: vi.fn(), flushIfDue: vi.fn() };
-  const { lines, notices } = readNewLines({ path, offset: 0 }, lineId, metrics);
+  const bookmark: Bookmark = { path, offset: 0 };
+  const { lines, notices } = readNewLines(bookmark, lineId, metrics);
+  bookmark.offset = 0;
+  readNewLines(bookmark, lineId, metrics);
   expect(lines.map(({ line }) => line.uuid)).toEqual(["a", "b"]);
   expect(notices).toEqual([`skipped an unreadable line ending at byte 35 of ${path}`]);
   expect(record.mock.calls).toEqual([["local_errors", { result: "transcript" }, undefined]]);

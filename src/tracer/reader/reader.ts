@@ -6,7 +6,7 @@ import { recoverBookmark } from "./bookmark.js";
 import { parseLine, scanLines } from "./lines.js";
 import { READ_CHUNK_BYTES } from "../constants.js";
 
-const checkedInodes = new WeakMap<Bookmark, bigint>();
+const checked = new WeakMap<Bookmark, { ino: bigint; reportedThrough: number }>();
 
 export function readNewLines(
   bookmark: Bookmark,
@@ -20,10 +20,12 @@ export function readNewLines(
   try {
     const { size: bigSize, ino } = fstatSync(file, { bigint: true });
     const size = Number(bigSize);
-    if (size < bookmark.offset || ino === 0n || checkedInodes.get(bookmark) !== ino) {
-      recoverBookmark(file, size, bookmark, lineId, notices);
-      checkedInodes.set(bookmark, ino);
-    }
+    const previous = checked.get(bookmark);
+    const replaced = previous?.ino !== ino || size < bookmark.offset;
+    const state = replaced ? { ino, reportedThrough: 0 } : previous;
+    if (replaced || ino === 0n) recoverBookmark(file, size, bookmark, lineId, notices);
+    if (notices.length || size < state.reportedThrough) state.reportedThrough = 0;
+    checked.set(bookmark, state);
     const start = bookmark.offset;
     let reachedEnd = true;
     bookmark.offset = scanLines(file, start, size, (text, end) => {
@@ -33,7 +35,10 @@ export function readNewLines(
         const id = lineId(line);
         if (id !== undefined) bookmark.lastLineId = id;
       } else if (text.toString("utf8").trim() !== "") {
-        recordPluginMetric(metrics, "local_errors", { result: "transcript" });
+        if (metrics?.enabled && end > state.reportedThrough) {
+          recordPluginMetric(metrics, "local_errors", { result: "transcript" });
+          state.reportedThrough = end;
+        }
         notices.push(`skipped an unreadable line ending at byte ${end} of ${bookmark.path}`);
       }
       reachedEnd = end - start < READ_CHUNK_BYTES;

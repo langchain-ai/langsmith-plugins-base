@@ -91,7 +91,6 @@ export function createDeliveryCoordinator(
     sessionId,
     storageRoot,
     policy: resolvePolicy(options.policy),
-    metrics: options.metrics,
     captureStore: createCaptureStore(storageRoot),
     mismatchWarned: { value: false },
   };
@@ -107,7 +106,7 @@ export function createDeliveryCoordinator(
         ...(request.attempted === undefined ? {} : { attempted: request.attempted }),
       };
       validateDrainRequest(drainRequest);
-      const drainCache = createDrainCache(context.captureStore, context.metrics);
+      const drainCache = createDrainCache(context.captureStore, options.metrics);
       const counts = await drainUnderLock(context, drainRequest, drainCache);
       if (counts === undefined) return { status: "busy" };
       return summarizeDrain(context, writer, counts, drainCache);

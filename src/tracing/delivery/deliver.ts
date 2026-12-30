@@ -23,8 +23,6 @@ async function trySend(
 ): Promise<unknown> {
   const { policy, request } = context;
   const { writer } = request;
-  const previousAttempt = () =>
-    candidates.some(({ entry }) => entry.record.delivery?.retries[destination.id] !== undefined);
   const send = (retry?: boolean) =>
     writer.sendBatch(
       candidates.map(({ entry }) => structuredClone(entry.record)),
@@ -36,7 +34,10 @@ async function trySend(
     try {
       await send(splitRetry || undefined);
     } catch (error) {
-      if (previousAttempt() || policy.quickRetryMs === 0 || !isRetryable(error)) throw error;
+      const first = candidates.every(
+        ({ entry }) => entry.record.delivery?.retries[destination.id] === undefined,
+      );
+      if (!first || policy.quickRetryMs === 0 || !isRetryable(error)) throw error;
       await delay(policy.quickRetryMs);
       await send(true);
     }

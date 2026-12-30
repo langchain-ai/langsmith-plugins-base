@@ -130,7 +130,6 @@ export interface DeliveryDroppedWork {
 }
 
 export interface DeliveryCoordinatorContext {
-  metrics: PluginMetrics | undefined;
   integration: string;
   sessionId: string;
   storageRoot: string;

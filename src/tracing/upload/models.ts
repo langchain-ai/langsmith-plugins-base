@@ -179,7 +179,7 @@ interface UploadBatchLimits {
 
 export interface PreparedUploadItem {
   client: Client;
-  retry?: boolean;
+  retry?: boolean | undefined;
   submission: PreparedRunSubmission;
   payload: RunCreate | RunUpdate;
   destination: ResolvedUploadDestination;

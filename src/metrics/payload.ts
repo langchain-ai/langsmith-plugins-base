@@ -1,53 +1,60 @@
-import { BODY_LIMIT, PLUGIN_VERSIONS, POINT_LIMIT } from "./constants.js";
+import { BODY_LIMIT, POINT_LIMIT } from "./constants.js";
 import type { MetricsPlugin, PluginMetricEvent } from "./models.js";
 
-function encode(events: PluginMetricEvent[], plugin: MetricsPlugin, version: string): string {
-  const grouped = new Map<PluginMetricEvent["name"], PluginMetricEvent[]>();
-  for (const point of events) {
-    const group = grouped.get(point.name);
-    if (group) group.push(point);
-    else grouped.set(point.name, [point]);
-  }
-  const metrics = [...grouped].map(([name, points]) => ({
+function point(plugin: MetricsPlugin, tags: PluginMetricEvent["tags"], count: number, now: number) {
+  return {
+    timeUnixNano: `${now}000000`,
+    asInt: String(count),
+    attributes: Object.entries({ plugin, ...tags }).map(([key, stringValue]) => ({
+      key,
+      value: { stringValue },
+    })),
+  };
+}
+
+function metric(name: string) {
+  return {
     name: `langsmith.plugin.${name}`,
     sum: {
       aggregationTemporality: 1,
       isMonotonic: true,
-      dataPoints: points.map(({ tags, count }) => ({
-        asInt: String(count),
-        attributes: Object.entries({ plugin, version, ...tags }).map(([key, value]) => ({
-          key,
-          value: { stringValue: value },
-        })),
-      })),
+      dataPoints: [] as ReturnType<typeof point>[],
     },
-  }));
-  return JSON.stringify({ resourceMetrics: [{ scopeMetrics: [{ metrics }] }] });
+  };
 }
 
 export function makeBatch(
   counters: Map<string, PluginMetricEvent>,
   plugin: MetricsPlugin,
-  version?: string,
+  now: number,
 ) {
-  const label = PLUGIN_VERSIONS[plugin] === version ? version : "other";
-  const points: PluginMetricEvent[] = [];
+  const metrics: ReturnType<typeof metric>[] = [];
+  const payload = { resourceMetrics: [{ scopeMetrics: [{ metrics }] }] };
+  let bytes = Buffer.byteLength(JSON.stringify(payload));
+  const groups = new Map<string, ReturnType<typeof metric>>();
   const remainder = new Map<string, PluginMetricEvent>();
-  let body: string | undefined;
-  for (const [key, event] of counters) {
-    let left = event.count;
+  for (const [key, { name, tags, count }] of counters) {
+    const existing = groups.get(name);
+    const group = existing ?? metric(name);
+    let overhead = existing
+      ? 1
+      : Buffer.byteLength(JSON.stringify(group)) + Number(metrics.length > 0);
+    let left = count;
     while (left > 0) {
-      const count = Math.min(POINT_LIMIT, left);
-      points.push({ ...event, count });
-      const candidate = encode(points, plugin, label);
-      if (Buffer.byteLength(candidate) > BODY_LIMIT) {
-        points.pop();
-        break;
-      }
-      body = candidate;
-      left -= count;
+      const take = Math.min(POINT_LIMIT, left);
+      const next = point(plugin, tags, take, now);
+      const size = Buffer.byteLength(JSON.stringify(next)) + overhead;
+      if (bytes + size > BODY_LIMIT) break;
+      group.sum.dataPoints.push(next);
+      bytes += size;
+      left -= take;
+      overhead = 1;
     }
-    if (left > 0) remainder.set(key, { ...event, count: left });
+    if (!existing && left < count) {
+      groups.set(name, group);
+      metrics.push(group);
+    }
+    if (left > 0) remainder.set(key, { name, tags, count: left });
   }
-  return { body, remainder };
+  return { body: metrics.length ? JSON.stringify(payload) : undefined, remainder };
 }

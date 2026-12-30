@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { createPluginMetrics } from "../../metrics/index.js";
+import { testMetrics } from "../../test-support/metrics.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { FakeLangSmith } from "../../test-support/models/tracer-queue.js";
 import { startFakeLangSmith } from "../../test-support/tracing/fake-langsmith.js";
@@ -174,12 +174,7 @@ it("loses nothing when the server fails five times then succeeds", async () => {
 });
 
 it("drops only the run LangSmith rejects and reports actual attempts and run outcomes", async () => {
-  const metrics = createPluginMetrics({
-    storageRoot,
-    plugin: "claude",
-    version: "0.7.1",
-    endpoint: "http://unused.invalid",
-  });
+  const metrics = testMetrics(storageRoot);
   queue = createUploadQueue((line) => logs.push(line), FAST_RETRY, metrics);
   server.rejectMarker = "rejected-run";
   const accepted = run();

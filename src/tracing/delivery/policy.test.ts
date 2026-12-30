@@ -1,4 +1,5 @@
-import { createPluginMetrics, type PluginMetrics } from "../../metrics/index.js";
+import type { PluginMetrics } from "../../metrics/index.js";
+import { testMetrics } from "../../test-support/metrics.js";
 import { describe, expect, it, vi } from "vitest";
 import { createDeliveryCoordinator } from "./coordinator.js";
 import { createCaptureStore } from "../../storage/capture/index.js";
@@ -75,12 +76,7 @@ describe("delivery limits and retries", () => {
   it("drops whole oldest turns beyond the entry limit, with their dependents, warns and removes them", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const root = temporaryRoot();
-    const metrics = createPluginMetrics({
-      storageRoot: root,
-      plugin: "claude",
-      version: "0.7.1",
-      endpoint: "http://unused.invalid",
-    });
+    const metrics = testMetrics(root);
     const coordinator = coordinatorFor(root, { maxEntries: 3 }, metrics);
     for (const input of [
       inTurn("turn-a", "a1"),

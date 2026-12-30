@@ -97,10 +97,7 @@ function createBridgeContext(options: LifecycleBridgeOptions): LifecycleBridgeCo
     metrics: options.metrics,
   });
   const writer = createLangSmithUploadWriter(
-    {
-      ...options.writer,
-      storageRoot: options.storageRoot,
-    },
+    { ...options.writer, storageRoot: options.storageRoot },
     options.metrics,
   );
   const policy = resolvePolicy(options.policy);
@@ -113,7 +110,6 @@ function createBridgeContext(options: LifecycleBridgeOptions): LifecycleBridgeCo
     writer,
     policy,
     wake: options.wake,
-    metrics: options.metrics,
     lastSweptAtMs: undefined,
   };
 }
@@ -361,9 +357,7 @@ async function sendCapturedRuns(context: LifecycleBridgeContext, send: CapturedR
     items.push({
       submission: ready,
       ...(route === undefined ? {} : { route }),
-      ...(context.metrics?.enabled && record.delivery?.retries[destination.id] !== undefined
-        ? { retry: true }
-        : {}),
+      ...(record.delivery?.retries[destination.id] !== undefined ? { retry: true } : {}),
     });
   }
   await writer.sendBatch(items, destination.id, send.retry);

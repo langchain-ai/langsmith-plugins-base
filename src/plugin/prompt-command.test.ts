@@ -1,4 +1,4 @@
-import { createPluginMetrics } from "../metrics/index.js";
+import { testMetrics } from "../test-support/metrics.js";
 import { expect, it } from "vitest";
 import { matchPromptCommand, promptCommandResponse, runPromptCommand } from "./index.js";
 
@@ -58,12 +58,7 @@ it("lets the prompt through with the reply, or blocks it when strict auth refuse
 });
 
 it("runs the matched command's handler and turns a failure into the reply", async () => {
-  const metrics = createPluginMetrics({
-    storageRoot: ".",
-    plugin: "claude",
-    version: "0.7.1",
-    endpoint: "http://unused.invalid",
-  });
+  const metrics = testMetrics();
   const handlers = {
     mute: () => "Muted.",
     trace: async () => ({ text: "Not configured.", result: "error" }) as const,

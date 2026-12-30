@@ -1,6 +1,7 @@
-import type { JsonValue, StoredCapture } from "../storage/capture/models.js";
+import type { StoredCapture } from "../storage/capture/models.js";
 import { UploadDeadlineError } from "../tracing/upload/errors.js";
 import { errorCode, failureStatus } from "../utils/errors.js";
+import { isPlainRecord } from "../utils/validation/objects.js";
 import type { PluginMetricName, PluginMetrics } from "./models.js";
 
 export type UploadFailure = "auth" | "rate_limit" | "network" | "server" | "rejected" | "other";
@@ -58,16 +59,14 @@ export function uploadRunType(runType: unknown, metadataRunType: unknown): strin
   return typeof runType === "string" ? "other" : undefined;
 }
 
-function jsonField(value: JsonValue | undefined, name: string): JsonValue | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value[name]
-    : undefined;
-}
-
-export function storedUploadRunType(record: StoredCapture): string | undefined {
+export function storedUploadRunType({
+  normalizedPayload,
+  metadataProvenance,
+}: StoredCapture): string | undefined {
+  const run = isPlainRecord(normalizedPayload) ? normalizedPayload["run"] : undefined;
   return uploadRunType(
-    jsonField(jsonField(record.normalizedPayload, "run"), "run_type"),
-    jsonField(record.metadataProvenance, "runType"),
+    isPlainRecord(run) ? run["run_type"] : undefined,
+    isPlainRecord(metadataProvenance) ? metadataProvenance["runType"] : undefined,
   );
 }
 

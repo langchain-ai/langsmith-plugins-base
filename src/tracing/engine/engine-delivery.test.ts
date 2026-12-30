@@ -2,7 +2,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdtempSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPluginMetrics, type PluginMetrics } from "../../metrics/index.js";
+import type { PluginMetrics } from "../../metrics/index.js";
+import { testMetrics } from "../../test-support/metrics.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { expectNoPathsLeft } from "../../test-support/tracing/delivery.js";
 import { runUnits } from "../../test-support/tracing/ingest.js";
@@ -208,12 +209,7 @@ it("retries a failed upload in the same worker run once its delay has passed", a
   const root = area();
   const endpoint = await localEndpoint();
   endpoint.flags.failFirst = true;
-  const metrics = createPluginMetrics({
-    storageRoot: root,
-    plugin: "claude",
-    version: "0.7.1",
-    endpoint: "http://unused.invalid",
-  });
+  const metrics = testMetrics(root);
   const writer = writerFor(endpoint.apiUrl, "delivery-project");
   const session = openSession(root, writer, "retry-now", undefined, metrics);
   await captureRoot(session, "turn-retry-now", "66666666-6666-4666-8666-666666666666");

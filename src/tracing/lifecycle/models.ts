@@ -141,7 +141,6 @@ export interface LifecycleBridge {
 }
 
 export interface LifecycleBridgeContext {
-  metrics: PluginMetrics | undefined;
   integration: CodingAgentIntegration;
   sessionId: string;
   storageRoot: string;

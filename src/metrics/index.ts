@@ -59,20 +59,20 @@ function newerVersion(current: string, previous: string): boolean {
   return part !== -1 && after[part]! > before[part]!;
 }
 
-function readState(raw: string | undefined, now: number): StoredMetrics {
+function readState(raw: string | undefined, now: number, allowedVersion: string): StoredMetrics {
   const counters = new Map<string, PluginMetricEvent>();
-  let stored: Record<string, unknown>;
+  let stored: Record<string, unknown> | undefined;
   try {
-    stored = raw === undefined ? {} : (JSON.parse(raw) as Record<string, unknown>);
-  } catch {
-    return { counters, lastFlush: now };
-  }
-  if (!stored || typeof stored !== "object") return { counters, lastFlush: now };
-  const { version, lastFlush, events } = stored;
+    if (raw !== undefined) stored = JSON.parse(raw);
+  } catch {}
+  const { version, lastFlush, events } = stored ?? {};
   if (Array.isArray(events)) {
     for (const entry of events) {
       const event = normalizeEvent(entry?.name, entry?.tags, entry?.count);
-      if (event) addEvent(counters, event);
+      if (!event) continue;
+      event.tags.version =
+        (entry.tags.version ?? version) === allowedVersion ? allowedVersion : "other";
+      addEvent(counters, event);
     }
   }
   return {
@@ -91,28 +91,31 @@ async function prepareBatch(
   const directory = await ensurePrivateDirectory(root, [METRICS_DIRECTORY]);
   const path = join(directory, `${options.plugin}.json`);
   const version = PLUGIN_VERSION.test(options.version) ? options.version : undefined;
+  const allowedVersion = PLUGIN_VERSIONS[options.plugin];
+  const label = version === allowedVersion ? version : "other";
+  const interval = validInterval(options.flushIntervalMinutes)
+    ? options.flushIntervalMinutes
+    : DEFAULT_FLUSH_MINUTES;
   return withFileLock(
     path,
     async () => {
       const now = Date.now();
       const raw = await readPrivateFile(root, path);
-      const previous = readState(raw, now);
-      const counters =
-        previous.version === version ? previous.counters : new Map<string, PluginMetricEvent>();
-      if (version && previous.version && newerVersion(version, previous.version))
-        addEvent(counters, { name: "updates", tags: { result: "updated" }, count: 1 });
-      for (const event of events) addEvent(counters, event);
-      const interval = validInterval(options.flushIntervalMinutes)
-        ? options.flushIntervalMinutes
-        : DEFAULT_FLUSH_MINUTES;
+      const { version: previous, lastFlush, counters } = readState(raw, now, allowedVersion);
+      const add = ({ tags, ...event }: PluginMetricEvent) =>
+        addEvent(counters, { ...event, tags: { ...tags, version: label } });
+      const updated = version && previous && newerVersion(version, previous);
+      if (updated) add({ name: "updates", tags: { result: "updated" }, count: 1 });
+      events.forEach(add);
       const due =
-        force ||
-        now - previous.lastFlush >= interval * MINUTE_MS ||
-        [...counters.values()].some(({ count }) => count >= POINT_LIMIT);
-      const batch = due && !persistOnly ? makeBatch(counters, options.plugin, version) : undefined;
+        !persistOnly &&
+        (force ||
+          now - lastFlush >= interval * MINUTE_MS ||
+          [...counters.values()].some(({ count }) => count >= POINT_LIMIT));
+      const batch = due ? makeBatch(counters, options.plugin, now) : undefined;
       const data = JSON.stringify({
-        version,
-        lastFlush: batch?.body === undefined ? previous.lastFlush : now,
+        version: updated ? version : (previous ?? version),
+        lastFlush: batch?.body === undefined ? lastFlush : now,
         events: [...(batch?.remainder ?? counters).values()],
       });
       if (data !== raw) {
@@ -146,8 +149,12 @@ export function createPluginMetrics(options: PluginMetricsOptions): PluginMetric
     takeEvents,
     async flushIfDue(flushOptions = {}) {
       if (!enabled) return;
+      const events = takeEvents();
       try {
-        const body = await prepareBatch(options, takeEvents(), flushOptions);
+        const body = await prepareBatch(options, events, flushOptions).catch((error: unknown) => {
+          for (const event of events) addEvent(counters, event);
+          throw error;
+        });
         if (body === undefined) return;
         const response = await fetch(options.endpoint, {
           method: "POST",

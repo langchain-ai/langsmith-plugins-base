@@ -194,7 +194,7 @@ function prepareItem(
   clients: UploadClientCache,
   destination: ResolvedUploadDestination,
   submission: PreparedRunSubmission,
-  retry?: boolean,
+  retry: boolean | undefined,
 ): PreparedUploadItem {
   validateSubmission(submission);
   const client = clients.forSubmission(destination, submission);
@@ -209,7 +209,7 @@ function prepareItem(
   redactSdkOmittedFields(payload, destination.anonymizer);
   return {
     client,
-    ...(retry === undefined ? {} : { retry }),
+    retry,
     submission,
     payload,
     destination,
