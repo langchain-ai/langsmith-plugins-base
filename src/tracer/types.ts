@@ -1,3 +1,4 @@
+import type { PluginMetrics } from "../metrics/models.js";
 import type { CodingAgentMetadataOptions } from "../metadata/index.js";
 import type {
   LangSmithUploadWriterOptions,
@@ -138,6 +139,7 @@ export interface StartTracerOptions {
   version: string;
   credentials: LangSmithUploadWriterOptions;
   createBuilder: CreateTranscriptBuilder;
+  metrics?: PluginMetrics | undefined;
   readLegacySessions: (stateFile: string) => LegacySession[];
 }
 
@@ -149,6 +151,7 @@ export interface WorkerOptions {
   readNewLines: ReadNewLines;
   snapshots: SnapshotStore;
   version: string;
+  metrics?: PluginMetrics | undefined;
   upgradeState: (log: (line: string) => void) => void;
 }
 
@@ -186,7 +189,7 @@ export interface LegacySession {
 
 export type LegacyImport = Pick<
   StartTracerOptions,
-  "agentStateFolder" | "integration" | "createBuilder" | "readLegacySessions"
+  "agentStateFolder" | "integration" | "createBuilder" | "readLegacySessions" | "metrics"
 >;
 
 export type LegacyRecovery = Required<Pick<LegacySession, "sessionId" | "writer" | "recover">> &
@@ -239,6 +242,7 @@ export interface QueuedRun {
   sending?: QueuedWork | undefined;
   sendAlone: boolean;
   failedUploads: number;
+  retryUpload?: boolean;
   bytes: number;
 }
 

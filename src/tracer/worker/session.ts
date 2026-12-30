@@ -1,4 +1,6 @@
 import { statSync } from "node:fs";
+import type { PluginMetrics } from "../../metrics/models.js";
+import { recordPluginMetric } from "../../metrics/upload.js";
 import { describe } from "../../utils/errors.js";
 import type {
   Bookmark,
@@ -33,7 +35,7 @@ function noteReached(session: WorkerSession, note: PositionedHookNote): boolean 
   );
 }
 
-function deliverReadyNotes(session: WorkerSession, log: Log): boolean {
+function deliverReadyNotes(session: WorkerSession, log: Log, metrics?: PluginMetrics): boolean {
   let delivered = false;
   for (let note = session.pendingNotes[0]; note !== undefined; note = session.pendingNotes[0]) {
     addKnownTranscripts(session, note.transcriptSizes);
@@ -45,6 +47,7 @@ function deliverReadyNotes(session: WorkerSession, log: Log): boolean {
     try {
       session.builder.receiveNote(note);
     } catch (error) {
+      recordPluginMetric(metrics, "local_errors", { result: "hook" });
       log(`could not apply ${note.event} for ${session.sessionId}: ${describe(error)}`);
     }
   }
@@ -83,6 +86,7 @@ function readTranscript(
   path: string,
   readNewLines: ReadNewLines,
   log: Log,
+  metrics?: PluginMetrics,
 ): boolean {
   const bookmark = (session.bookmarks[path] ??= { path, offset: 0 });
   const readFrom = { ...bookmark };
@@ -93,7 +97,7 @@ function readTranscript(
   for (const read of lines) {
     if (read.end > readLimit(session, path)) {
       reachNoteAt(session, path, bookmark.offset);
-      deliverReadyNotes(session, log);
+      deliverReadyNotes(session, log, metrics);
       if (read.end > readLimit(session, path)) return advanced;
     }
     deliverLine(session, bookmark, read, log);
@@ -121,14 +125,15 @@ export function readPass(
   log: Log,
   paused: () => boolean,
   takeNotes: () => void,
+  metrics?: PluginMetrics,
 ): boolean {
   let progressed = false;
   for (;;) {
     if (paused()) return progressed;
     takeNotes();
-    let advanced = deliverReadyNotes(session, log);
+    let advanced = deliverReadyNotes(session, log, metrics);
     for (const path of sessionTranscripts(session))
-      advanced = readTranscript(session, path, readNewLines, log) || advanced;
+      advanced = readTranscript(session, path, readNewLines, log, metrics) || advanced;
     if (!advanced) advanced = settleUnreachableNote(session);
     if (!advanced) return progressed;
     progressed = true;

@@ -9,6 +9,8 @@ import {
   UPLOAD_SERVER_ERROR_MIN_STATUS,
 } from "./constants.js";
 
+export class UploadDeadlineError extends Error {}
+
 export class UploadError extends Error {
   readonly retryable: boolean;
   readonly status: number | undefined;

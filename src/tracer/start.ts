@@ -14,9 +14,10 @@ export function startTracerWorker(options: StartTracerOptions): Promise<void> {
     credentials: options.credentials,
     version: options.version,
     createBuilder: options.createBuilder,
-    createQueue: (log): UploadQueue => createUploadQueue(log),
+    createQueue: (log): UploadQueue => createUploadQueue(log, undefined, options.metrics),
+    metrics: options.metrics,
     readNewLines: (bookmark, lineId, log) => {
-      const read = readNewLines(bookmark, lineId);
+      const read = readNewLines(bookmark, lineId, options.metrics);
       for (const notice of read.notices) log(notice);
       return read.lines;
     },

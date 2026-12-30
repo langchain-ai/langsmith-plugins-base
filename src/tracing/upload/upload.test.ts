@@ -3,6 +3,7 @@ import type { LocalRequest } from "../../test-support/models/upload.js";
 import { runUnits } from "../../test-support/tracing/ingest.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PluginMetrics } from "../../metrics/index.js";
 import type { CodingAgentMetadataOptions } from "../../metadata/index.js";
 import { createLangSmithUploadWriter } from "./index.js";
 import { createUploadClient } from "./client.js";
@@ -35,6 +36,7 @@ let server: ReturnType<typeof createServer>;
 let endpoint: string;
 let requests: LocalRequest[];
 let httpRequests = 0;
+let rejectRun: string | undefined;
 let storedRuns: Map<string, Record<string, unknown>>;
 
 function destination(
@@ -144,6 +146,8 @@ function recordRequest(request: IncomingMessage, response: ServerResponse): void
         if (previous) storedRuns.set(key, { ...previous, ...unit.payload });
       }
     }
+    if (rejectRun !== undefined && body.includes(rejectRun))
+      return void response.writeHead(503).end("{}");
     if (request.headers["x-api-key"] === OTHER_CONFLICT_KEY) {
       response.writeHead(409, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: "Session quota exceeded." }));
@@ -198,6 +202,7 @@ function headerValue(value: string | string[] | undefined): string | undefined {
 beforeEach(async () => {
   requests = [];
   httpRequests = 0;
+  rejectRun = undefined;
   storedRuns = new Map();
   server = createServer(recordRequest);
   await new Promise<void>((resolve) => {
@@ -810,6 +815,25 @@ describe("bound LangSmith upload writer", () => {
         expect(httpRequests).toBe(3);
         expect(requests.map(({ payload }) => payload["id"])).toEqual([CHILD_ID, RUN_ID, SECOND_ID]);
       });
+
+      it.each([true, false])("reports partial sends (metrics enabled=%s)", async (enabled) => {
+        const metrics = metricSpy(enabled);
+        const writer = samplingWriter(metrics);
+        const items = [
+          { submission: redacted(CHILD_ID), retry: true },
+          { submission: redacted(SECOND_ID) },
+          { submission: withInputs(RUN_ID) },
+        ];
+        rejectRun = RUN_ID;
+        const dest = destinationByIndex(writer.destinations, 0);
+        await expect(writer.sendBatch(items, dest)).rejects.toMatchObject({ status: 503 });
+        expect(httpRequests).toBe(2);
+        if (!enabled) return expect(metrics.record).not.toHaveBeenCalled();
+        expect(metrics.record.mock.calls.filter(([name]) => name !== "upload_latency")).toEqual([
+          ["upload_attempts", { kind: "retry", result: "accepted" }, undefined],
+          ["upload_attempts", { kind: "initial", result: "server" }, undefined],
+        ]);
+      });
     });
 
     it("keeps a batch pending when the service answers 409 for another reason", async () => {
@@ -1019,11 +1043,18 @@ function samplingPatches(index: number): PreparedRunPatchSubmission[] {
   ];
 }
 
-function samplingWriter(): LangSmithUploadWriter {
-  return createLangSmithUploadWriter({
-    redact: true,
-    destinations: [destination(PRIMARY_KEY, "primary-project", "primary-workspace")],
-  });
+function metricSpy(enabled = true) {
+  return { enabled, record: vi.fn(), takeEvents: vi.fn(), flushIfDue: vi.fn() };
+}
+
+function samplingWriter(metrics?: PluginMetrics): LangSmithUploadWriter {
+  return createLangSmithUploadWriter(
+    {
+      redact: true,
+      destinations: [destination(PRIMARY_KEY, "primary-project", "primary-workspace")],
+    },
+    metrics,
+  );
 }
 
 function sentIds(method: string): Set<unknown> {
@@ -1032,8 +1063,8 @@ function sentIds(method: string): Set<unknown> {
   );
 }
 
-async function sendSampledTrace() {
-  const writer = samplingWriter();
+async function sendSampledTrace(metrics?: PluginMetrics) {
+  const writer = samplingWriter(metrics);
   return writer.sendBatch(
     samplingTraceRuns(0).map((run) => ({ submission: run })),
     destinationByIndex(writer.destinations, 0),
@@ -1084,7 +1115,9 @@ describe("trace sampling", () => {
     await sendSampledTrace();
     expect(requests).toHaveLength(6);
     vi.stubEnv("LANGSMITH_TRACING_SAMPLING_RATE", "");
-    await expect(sendSampledTrace()).resolves.toHaveLength(2);
+    const metrics = metricSpy();
+    await expect(sendSampledTrace(metrics)).resolves.toHaveLength(2);
     expect(requests).toHaveLength(6);
+    expect(metrics.record).not.toHaveBeenCalled();
   });
 });

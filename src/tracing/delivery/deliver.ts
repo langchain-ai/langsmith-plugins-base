@@ -1,3 +1,4 @@
+import { uploadFailure } from "../../metrics/upload.js";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   addDestinationResult,
@@ -18,25 +19,27 @@ async function trySend(
   context: DeliveryDrainPassContext,
   destination: DeliveryDestination,
   candidates: readonly DeliveryPendingCandidate[],
+  splitRetry = false,
 ): Promise<unknown> {
   const { policy, request } = context;
   const { writer } = request;
-  const send = () =>
+  const send = (retry?: boolean) =>
     writer.sendBatch(
       candidates.map(({ entry }) => structuredClone(entry.record)),
       destination,
       writer.accountFingerprint,
+      retry,
     );
   try {
     try {
-      await send();
+      await send(splitRetry || undefined);
     } catch (error) {
       const first = candidates.every(
         ({ entry }) => entry.record.delivery?.retries[destination.id] === undefined,
       );
       if (!first || policy.quickRetryMs === 0 || !isRetryable(error)) throw error;
       await delay(policy.quickRetryMs);
-      await send();
+      await send(true);
     }
   } catch (error) {
     return error ?? new Error();
@@ -78,6 +81,7 @@ async function settleFailed(
         candidate,
         destination.id,
         rejection(error),
+        drainCache.metrics?.enabled ? uploadFailure(error) : undefined,
       );
       result.progressed = true;
     } else {
@@ -108,7 +112,7 @@ async function deliverOneByOne(
       await settleDroppedDependency(context.drainCache, candidate, destination.id, result);
       continue;
     }
-    const error = await trySend(context, destination, [candidate]);
+    const error = await trySend(context, destination, [candidate], true);
     addDestinationResult(
       result,
       error === undefined

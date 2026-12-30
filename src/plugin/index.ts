@@ -19,4 +19,5 @@ export type {
   PromptCommandHandler,
   PromptCommandNotices,
   PromptCommandResponse,
+  PromptCommandResult,
 } from "./models.js";

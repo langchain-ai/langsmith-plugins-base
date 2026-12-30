@@ -1,3 +1,4 @@
+import type { PluginMetrics } from "../../metrics/models.js";
 import type {
   CaptureInput,
   CaptureScope,
@@ -20,6 +21,7 @@ export interface DeliveryPolicy {
 }
 
 export interface DeliveryCoordinatorOptions {
+  metrics?: PluginMetrics | undefined;
   storageRoot: string;
   integration: string;
   sessionId: string;
@@ -42,6 +44,7 @@ export interface DeliveryWriter {
     records: readonly StoredCapture[],
     destination: DeliveryDestination,
     accountFingerprint: string,
+    retry?: boolean,
   ) => Promise<void>;
   readonly batchLimits: DeliveryBatchLimits;
 }
@@ -72,6 +75,7 @@ export type DeliveryDrainResult =
     });
 
 export interface DeliveryDrainCache {
+  metrics: PluginMetrics | undefined;
   read(scope: CaptureScope): Promise<StoredCapture | undefined>;
   readOutcome(scope: CaptureScope, destination: string): Promise<OutcomeReadResult>;
   recordOutcome(input: OutcomeInput): Promise<OutcomeReceipt>;

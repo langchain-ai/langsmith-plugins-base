@@ -106,7 +106,7 @@ export function createDeliveryCoordinator(
         ...(request.attempted === undefined ? {} : { attempted: request.attempted }),
       };
       validateDrainRequest(drainRequest);
-      const drainCache = createDrainCache(context.captureStore);
+      const drainCache = createDrainCache(context.captureStore, options.metrics);
       const counts = await drainUnderLock(context, drainRequest, drainCache);
       if (counts === undefined) return { status: "busy" };
       return summarizeDrain(context, writer, counts, drainCache);

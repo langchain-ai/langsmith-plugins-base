@@ -1,7 +1,14 @@
+import {
+  recordPluginMetric,
+  recordUploadOutcome,
+  storedUploadRunType,
+  type UploadFailure,
+} from "../../metrics/upload.js";
 import type { EnumeratedCapture } from "../../storage/capture/models.js";
 import { scopeKey } from "../../storage/capture/scope.js";
 import { fillTemplate } from "../../utils/format.js";
 import {
+  DELIVERY_CAPACITY_REASON,
   DELIVERY_DEPENDENCY_DROPPED_REASON,
   DELIVERY_DROPPED_DETAIL,
   DELIVERY_DROPPED_WARNING,
@@ -66,9 +73,15 @@ export async function recordDropped(
   candidate: DeliveryPendingCandidate,
   destination: string,
   { reason, status }: DeliveryDroppedWork,
+  failure: UploadFailure = "other",
 ): Promise<number> {
   const { scope, entry } = candidate;
   await drainCache.recordOutcome({ ...scope, destination, outcome: "dropped", reason });
+  if (drainCache.metrics?.enabled) {
+    recordUploadOutcome(drainCache.metrics, storedUploadRunType(entry.record), failure);
+    if (reason === DELIVERY_CAPACITY_REASON)
+      recordPluginMetric(drainCache.metrics, "local_errors", { result: "queue_full" });
+  }
   if (reason === DELIVERY_DEPENDENCY_DROPPED_REASON) {
     const runs = drainCache.dependentDrops.get(destination) ?? new Set<string>();
     drainCache.dependentDrops.set(destination, runs.add(entry.record.runId));

@@ -1,3 +1,5 @@
+import type { PluginMetrics } from "../../metrics/models.js";
+import { recordUploadOutcome, uploadFailure, uploadRunType } from "../../metrics/upload.js";
 import { authHint, isRetryable, rejection } from "../../tracing/delivery/retry.js";
 import { createLangSmithUploadWriter } from "../../tracing/upload/index.js";
 import type { LangSmithUploadWriterOptions } from "../../tracing/upload/models.js";
@@ -27,6 +29,7 @@ import { mergeRun } from "./submissions.js";
 export function createUploadQueue(
   log: (line: string) => void,
   policy: UploadQueuePolicy = UPLOAD_QUEUE_POLICY,
+  metrics?: PluginMetrics,
 ): UploadQueue {
   const lanesByWriter = new Map<string, UploadLane[]>();
   const lanes: UploadLane[] = [];
@@ -44,7 +47,7 @@ export function createUploadQueue(
     if (known !== undefined) return known;
     let created: UploadLane[] = [];
     try {
-      const writer = createLangSmithUploadWriter(options);
+      const writer = createLangSmithUploadWriter(options, metrics);
       created = writer.destinations.map(({ id }, index) => ({
         key: `${lanes.length + index}`,
         writer,
@@ -59,6 +62,13 @@ export function createUploadQueue(
     lanesByWriter.set(key, created);
     lanes.push(...created);
     return created;
+  }
+
+  function destinationLanes(options: LangSmithUploadWriterOptions, run: RunPost | RunPatch) {
+    const active = lanesFor(options);
+    if (metrics?.enabled && active.length === 0)
+      recordUploadOutcome(metrics, uploadRunType(run.run_type, run.metadata.runType), "other");
+    return active;
   }
 
   function track(sessionId: string, lane: UploadLane, runId: string): QueuedRun {
@@ -131,14 +141,22 @@ export function createUploadQueue(
   function acknowledge(run: QueuedRun): void {
     const postedNow = run.sending?.post !== undefined;
     run.sending = undefined;
+    run.retryUpload = false;
     hold(run);
     if (run.post !== undefined || run.patch !== undefined) run.lane.ready.add(run);
     else forget(run);
     if (postedNow) releaseChildren(run);
   }
 
-  function drop(run: QueuedRun, line: string): void {
+  function drop(run: QueuedRun, line: string, error: unknown): void {
     log(line);
+    const dropped = run.sending?.post ?? run.sending?.patch;
+    if (metrics?.enabled && dropped !== undefined)
+      recordUploadOutcome(
+        metrics,
+        uploadRunType(dropped.run_type, dropped.metadata.runType),
+        uploadFailure(error),
+      );
     run.sending = undefined;
     forget(run);
     releaseChildren(run);
@@ -181,7 +199,7 @@ export function createUploadQueue(
       }
     } else {
       for (const run of batch)
-        drop(run, retryable ? gaveUpLine(run, error) : rejectedLine(run, error));
+        drop(run, retryable ? gaveUpLine(run, error) : rejectedLine(run, error), error);
     }
     flush();
   }
@@ -224,7 +242,7 @@ export function createUploadQueue(
 
   function post(sessionId: string, options: LangSmithUploadWriterOptions, run: RunPost): void {
     if (run.tracingMode === "off") return;
-    for (const lane of lanesFor(options)) {
+    for (const lane of destinationLanes(options, run)) {
       const queued = track(sessionId, lane, run.id);
       if (queued.post !== undefined || queued.sending?.post !== undefined) continue;
       queued.post = mergeRun(mergeRun(run, queued.sending?.patch), queued.patch);
@@ -236,7 +254,7 @@ export function createUploadQueue(
 
   function patch(sessionId: string, options: LangSmithUploadWriterOptions, update: RunPatch): void {
     if (update.tracingMode === "off") return;
-    for (const lane of lanesFor(options)) {
+    for (const lane of destinationLanes(options, update)) {
       const queued = track(sessionId, lane, update.id);
       if (queued.post !== undefined) {
         queued.post = mergeRun(queued.post, update);

@@ -94,11 +94,12 @@ function createBridgeContext(options: LifecycleBridgeOptions): LifecycleBridgeCo
     integration,
     sessionId,
     ...(options.policy === undefined ? {} : { policy: options.policy }),
+    metrics: options.metrics,
   });
-  const writer = createLangSmithUploadWriter({
-    ...options.writer,
-    storageRoot: options.storageRoot,
-  });
+  const writer = createLangSmithUploadWriter(
+    { ...options.writer, storageRoot: options.storageRoot },
+    options.metrics,
+  );
   const policy = resolvePolicy(options.policy);
   return {
     integration,
@@ -353,9 +354,13 @@ async function sendCapturedRuns(context: LifecycleBridgeContext, send: CapturedR
     const ready = outgoing ?? (await afterSettledTurn(context, record, submission, sourceSnapshot));
     if (ready === undefined) continue;
     const route = capturedRoute(record, sourceSnapshot, destination.id);
-    items.push(route === undefined ? { submission: ready } : { submission: ready, route });
+    items.push({
+      submission: ready,
+      ...(route === undefined ? {} : { route }),
+      ...(record.delivery?.retries[destination.id] !== undefined ? { retry: true } : {}),
+    });
   }
-  await writer.sendBatch(items, destination.id);
+  await writer.sendBatch(items, destination.id, send.retry);
 }
 
 async function afterSettledTurn(
@@ -384,13 +389,14 @@ async function drainOnce(context: LifecycleBridgeContext, attempted: Set<string>
     writer: {
       accountFingerprint: writer.accountFingerprint,
       destinations: writer.destinations,
-      sendBatch: (records, destination, fingerprint) =>
+      sendBatch: (records, destination, fingerprint, retry) =>
         sendCapturedRuns(context, {
           sourceSnapshot,
           sourceByScope,
           records,
           destination,
           fingerprint,
+          retry,
         }),
       batchLimits: {
         maxRecords: writer.batchLimits.maxRuns,

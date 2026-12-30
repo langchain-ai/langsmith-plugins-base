@@ -1,3 +1,4 @@
+import type { PluginMetrics } from "../../metrics/models.js";
 import type { CodingAgentIntegration, CodingAgentMetadataOptions } from "../../metadata/index.js";
 import type {
   CaptureDependency,
@@ -86,6 +87,7 @@ export type SubmissionProjectionResult =
   | { status: "deferred" };
 
 export interface LifecycleBridgeOptions {
+  metrics?: PluginMetrics | undefined;
   storageRoot: string;
   integration: CodingAgentIntegration;
   sessionId: string;
@@ -182,4 +184,5 @@ export interface CapturedRunsSend {
   records: readonly StoredCapture[];
   destination: DeliveryDestination;
   fingerprint: string;
+  retry?: boolean | undefined;
 }
